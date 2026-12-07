@@ -46,6 +46,11 @@ export * from "./agent-loop.ts";
 export * from "./harness/agent-harness.ts";
 export * from "./harness/command-outcome.ts";
 export {
+	ASSISTANT_TEXT_CAP_FLOOR_CHARS,
+	assistantTextCapFor,
+	capOversizedAssistantText,
+} from "./harness/compaction/assistant-text-cap.ts";
+export {
 	type BranchPreparation,
 	type BranchSummaryDetails,
 	type BranchSummaryResult,
@@ -89,6 +94,13 @@ export {
 	verifyProjectionInvariants,
 } from "./harness/compaction/projection.ts";
 export { serializeConversation } from "./harness/compaction/utils.ts";
+export {
+	childEnvironment,
+	ELECTRON_NODE_MODE_VARIABLE,
+	isElectronNodeHost,
+	nodeModeEnvironment,
+	stripNodeModeSelector,
+} from "./harness/env/child-environment.ts";
 export * from "./harness/messages.ts";
 export * from "./harness/prompt-templates.ts";
 // Harness

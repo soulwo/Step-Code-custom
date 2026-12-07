@@ -333,6 +333,20 @@ Both overloads resolve credentials, refresh expired OAuth when necessary, and ma
 
 `getAuth()`, `checkAuth()`, `getAvailable()`, login, and logout accept optional caller cancellation through their existing options or interaction objects and remain unbounded when no signal is supplied. Provider `login`, `ApiKeyAuth.check`, `ApiKeyAuth.resolve`, and `OAuthAuth.refresh` implementations always receive a concrete signal and must honor it for blocking work.
 
+### Identifying the Client
+
+Every request sends the `stepcode (platform release; arch)` runtime token in `User-Agent`. A composition root also names the product that sends the request, so provider logs can attribute traffic to a client release instead of only a runtime:
+
+```typescript
+const models = createModels({
+  userAgent: { name: "stepcode-cli", version: "1.4.2" },
+});
+// User-Agent: stepcode (darwin 25.1.0; arm64) stepcode-cli/1.4.2
+models.streamSimple(model, context, { userAgent: { name: "my-host", version: "0.3.0" } });
+```
+
+`createModels({ userAgent })` covers every request the collection dispatches; a per-request `userAgent` overrides it. Each half must be an RFC 9110 product token; an invalid half drops the client token and leaves the runtime token untouched. `getPiUserAgent(client?)` renders the same value for callers that own the header themselves.
+
 ### Transforming Request Headers
 
 `Models.stream()`, `complete()`, `streamSimple()`, and `completeSimple()` accept a Models-only `transformHeaders` option. It runs once after provider auth, `model.headers`, and explicit `options.headers` have been merged, but before provider dispatch:
@@ -575,7 +589,8 @@ for await (const event of s) {
   }
 
   if (event.type === 'toolcall_end') {
-    // Here toolCall.arguments is complete (but not yet validated)
+    // Here toolCall.arguments is complete — or {} with `argumentsError` set
+    // when the provider never finished sending it. Validate before executing.
     const toolCall = event.toolCall;
     console.log(`Tool completed: ${toolCall.name}`, toolCall.arguments);
   }
@@ -590,6 +605,12 @@ for await (const event of s) {
 - Nested objects may be partially populated
 - At minimum, `arguments` will be an empty object `{}`, never `undefined`
 - The Google provider does not support function call streaming. Instead, you will receive a single `toolcall_delta` event with the full arguments.
+
+**Partial parsing is for previews, not for execution.** `toolcall_end` reports the
+arguments the provider finished sending. When the stream ended mid-argument, or a
+tool block never closed, `arguments` is `{}` and `argumentsError` says why. Execute
+a call only after `validateToolCall` / `validateToolArguments` accepts it: both
+refuse a call that carries `argumentsError`.
 
 ### Validating Tool Arguments
 
@@ -640,7 +661,7 @@ All streaming events emitted during assistant message generation:
 | `thinking_end` | Thinking block complete | `content`: Full thinking, `contentIndex`: Position |
 | `toolcall_start` | Tool call begins | `contentIndex`: Position in content array |
 | `toolcall_delta` | Tool arguments streaming | `delta`: JSON chunk, `partial.content[contentIndex].arguments`: Partial parsed args |
-| `toolcall_end` | Tool call complete | `toolCall`: Complete validated tool call with `id`, `name`, `arguments` |
+| `toolcall_end` | Tool call complete | `toolCall`: Tool call with `id`, `name`, `arguments` (empty with `argumentsError` when the provider did not finish sending them) |
 | `done` | Stream complete | `reason`: Stop reason ("stop", "length", "toolUse"), `message`: Final assistant message |
 | `error` | Error occurred | `reason`: Error type ("error" or "aborted"), `error`: AssistantMessage with partial content |
 

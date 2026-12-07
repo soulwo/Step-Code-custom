@@ -21,6 +21,7 @@ import { StringDecoder } from "string_decoder";
 import { APP_NAME, getAgentDir as getDefaultAgentDir, getSessionsDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { CHILD_SESSION_ORIGIN } from "./child-session.ts";
+import { readSavedRetainedUserMessages } from "./compaction/retained-evidence.ts";
 import {
 	type BashExecutionMessage,
 	type CustomMessage,
@@ -45,6 +46,26 @@ export interface SessionHeader {
 	origin?: typeof CHILD_SESSION_ORIGIN;
 	/** Id of the session whose agent spawned this child, when known. */
 	parentSessionId?: string;
+	/**
+	 * The parent session's tool call (subagent or workflow) that spawned this child.
+	 * Tells apart children of different calls in the same parent session.
+	 */
+	parentToolCallId?: string;
+	/**
+	 * New sessions keep the calendar date in request-local runtime context.
+	 * Older sessions omit this field and retain their original system-prompt date.
+	 */
+	dateContext?: "runtime";
+	/** Frozen UTC date used by legacy system prompts so rebuilds keep the cached prefix stable. */
+	systemPromptDate?: string;
+}
+
+/** Resolve the fixed date used by a legacy session's system prompt. */
+export function resolveSystemPromptDate(header: SessionHeader | null | undefined): string | undefined {
+	if (!header || header.dateContext === "runtime") return undefined;
+	if (header.systemPromptDate && /^\d{4}-\d{2}-\d{2}$/.test(header.systemPromptDate)) return header.systemPromptDate;
+	const timestamp = Date.parse(header.timestamp);
+	return Number.isNaN(timestamp) ? undefined : new Date(timestamp).toISOString().slice(0, 10);
 }
 
 export interface NewSessionOptions {
@@ -52,6 +73,7 @@ export interface NewSessionOptions {
 	parentSession?: string;
 	origin?: typeof CHILD_SESSION_ORIGIN;
 	parentSessionId?: string;
+	parentToolCallId?: string;
 }
 
 export interface SessionEntryBase {
@@ -424,7 +446,15 @@ export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage
 		return [createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp)];
 	}
 	if (entry.type === "compaction") {
-		return [createCompactionSummaryMessage(entry.summary, entry.tokensBefore, entry.timestamp)];
+		const retainedUserMessages = entry.fromHook ? undefined : readSavedRetainedUserMessages(entry.details);
+		return [
+			createCompactionSummaryMessage(
+				entry.summary,
+				entry.tokensBefore,
+				entry.timestamp,
+				retainedUserMessages && retainedUserMessages.length > 0 ? retainedUserMessages : undefined,
+			),
+		];
 	}
 	return [];
 }
@@ -635,12 +665,12 @@ function readSessionHeader(filePath: string): SessionHeader | null {
 	}
 }
 
-function readSessionHeaderForDiscovery(filePath: string): SessionHeader | null {
+function readSessionHeaderBestEffort(filePath: string): SessionHeader | null {
 	try {
 		return readSessionHeader(filePath);
 	} catch {
-		// Discovery is best-effort: unreadable or oversized files are not sessions,
-		// and one corrupt file must not prevent other sessions from being found.
+		// Header inspection is best-effort: missing, unreadable, or oversized files
+		// must not prevent session creation or discovery.
 		return null;
 	}
 }
@@ -662,7 +692,7 @@ export function findMostRecentSession(sessionDir: string, cwd?: string): string 
 		const files = readdirSync(resolvedSessionDir)
 			.filter((f) => f.endsWith(".jsonl"))
 			.map((f) => join(resolvedSessionDir, f))
-			.map((path) => ({ path, header: readSessionHeaderForDiscovery(path) }))
+			.map((path) => ({ path, header: readSessionHeaderBestEffort(path) }))
 			.filter(
 				(file): file is { path: string; header: SessionHeader } =>
 					file.header !== null &&
@@ -902,6 +932,11 @@ export class SessionManager {
 		}
 		this.sessionId = options?.id ?? createSessionId();
 		const timestamp = new Date().toISOString();
+		const parentHeader = options?.parentSession
+			? readSessionHeaderBestEffort(resolvePath(options.parentSession, this.cwd))
+			: null;
+		const dateContext = parentHeader ? parentHeader.dateContext : "runtime";
+		const systemPromptDate = resolveSystemPromptDate(parentHeader);
 		const header: SessionHeader = {
 			type: "session",
 			version: CURRENT_SESSION_VERSION,
@@ -911,6 +946,9 @@ export class SessionManager {
 			parentSession: options?.parentSession,
 			...(options?.origin ? { origin: options.origin } : {}),
 			...(options?.parentSessionId ? { parentSessionId: options.parentSessionId } : {}),
+			...(options?.parentToolCallId ? { parentToolCallId: options.parentToolCallId } : {}),
+			...(dateContext ? { dateContext } : {}),
+			...(systemPromptDate ? { systemPromptDate } : {}),
 		};
 		this.fileEntries = [header];
 		this.byId.clear();
@@ -1320,6 +1358,11 @@ export class SessionManager {
 		return h ? (h as SessionHeader) : null;
 	}
 
+	/** Fixed date for legacy system prompts; runtime-date sessions intentionally return undefined. */
+	getSystemPromptDate(): string | undefined {
+		return resolveSystemPromptDate(this.getHeader());
+	}
+
 	/**
 	 * Get all session entries (excludes header). Returns a shallow copy.
 	 * The session is append-only: use appendXXX() to add entries, branch() to
@@ -1459,6 +1502,7 @@ export class SessionManager {
 
 		const newSessionId = createSessionId();
 		const timestamp = new Date().toISOString();
+		const systemPromptDate = resolveSystemPromptDate(usageSourceHeader);
 		const fileTimestamp = timestamp.replace(/[:.]/g, "-");
 		const newSessionFile = join(this.getSessionDir(), `${fileTimestamp}_${newSessionId}.jsonl`);
 
@@ -1469,6 +1513,8 @@ export class SessionManager {
 			timestamp,
 			cwd: this.cwd,
 			parentSession: this.persist ? previousSessionFile : undefined,
+			...(usageSourceHeader?.dateContext ? { dateContext: usageSourceHeader.dateContext } : {}),
+			...(systemPromptDate ? { systemPromptDate } : {}),
 		};
 
 		// Collect labels for entries in the path
@@ -1653,6 +1699,7 @@ export class SessionManager {
 		}
 		const newSessionId = options?.id ?? createSessionId();
 		const timestamp = new Date().toISOString();
+		const systemPromptDate = resolveSystemPromptDate(sourceHeader);
 		const fileTimestamp = timestamp.replace(/[:.]/g, "-");
 		const newSessionFile = join(dir, `${fileTimestamp}_${newSessionId}.jsonl`);
 
@@ -1664,6 +1711,8 @@ export class SessionManager {
 			timestamp,
 			cwd: resolvedTargetCwd,
 			parentSession: resolvedSourcePath,
+			...(sourceHeader.dateContext ? { dateContext: sourceHeader.dateContext } : {}),
+			...(systemPromptDate ? { systemPromptDate } : {}),
 		};
 		writeFileSync(newSessionFile, `${JSON.stringify(newHeader)}\n`, { flag: "wx" });
 

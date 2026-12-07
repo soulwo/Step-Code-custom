@@ -6,6 +6,7 @@ import type { AssistantMessageDiagnostic } from "./utils/diagnostics.ts";
 import type { ProviderErrorKind } from "./utils/error-kind.ts";
 import type { AssistantMessageEventStream } from "./utils/event-stream.ts";
 import type { IncompleteTurnReason } from "./utils/incomplete-turn.ts";
+import type { UserAgentClient } from "./utils/pi-user-agent.ts";
 
 export type { AssistantMessageEventStream } from "./utils/event-stream.ts";
 
@@ -114,6 +115,13 @@ export interface ProviderRequestOptions<TModel = Model<Api>> {
 	 * proxy variables.
 	 */
 	env?: ProviderEnv;
+	/**
+	 * Product identity appended to the provider `User-Agent` as `name/version`, so
+	 * the receiving side can attribute a request to the client that sent it.
+	 * A composition root sets it once for every request it dispatches; an invalid
+	 * half drops the client token instead of rewriting it.
+	 */
+	userAgent?: UserAgentClient;
 	/**
 	 * Optional callback for inspecting or replacing provider payloads before sending.
 	 * Return undefined to keep the payload unchanged.
@@ -316,6 +324,15 @@ export interface ToolCall {
 	thoughtSignature?: string; // Google-specific: opaque signature for reusing thought context
 	/** OpenAI Responses namespace for calls to dynamically loaded or namespaced tools. */
 	namespace?: string;
+	/**
+	 * Why the provider's finished arguments could not be read as JSON.
+	 *
+	 * Streamed deltas are parsed speculatively so a UI can preview them, but a
+	 * finished call must carry what the model actually sent. When the stream ends
+	 * mid-argument the call is kept with empty `arguments` and this reason;
+	 * `validateToolArguments` refuses such a call instead of running it.
+	 */
+	argumentsError?: string;
 }
 
 export interface Usage {
@@ -357,9 +374,39 @@ export interface DeferredHandle {
 	data?: JsonValue;
 }
 
+/**
+ * How one skill's instructions entered a user message.
+ *
+ * The message text stays the only thing the model reads: it carries the
+ * rendered instructions exactly as they were injected. `UserMessage.skills`
+ * never repeats that text; each entry points into it. Readers use these spans
+ * instead of re-parsing the `<skill>` wrapper or reading the skill file again,
+ * and because the text is frozen when the message is recorded, earlier turns
+ * keep producing the same bytes on every request.
+ *
+ * Providers never serialize this metadata.
+ */
+export interface SkillInvocation {
+	name: string;
+	/** Absolute path of the skill file the instructions came from. */
+	location: string;
+	/** Inclusive offset of the instruction body in the message's text block. */
+	start: number;
+	/** Exclusive offset of the instruction body in the message's text block. */
+	end: number;
+	/** SHA-256 of the body, so a later change to the skill file stays detectable. */
+	digest: string;
+}
+
 export interface UserMessage {
 	role: "user";
 	content: string | (TextContent | ImageContent)[];
+	/**
+	 * Skills whose instructions this message carries, in injection order.
+	 * Absent for messages recorded before skill instructions were tracked and for
+	 * messages that invoked none.
+	 */
+	skills?: SkillInvocation[];
 	timestamp: number; // Unix timestamp in milliseconds
 }
 

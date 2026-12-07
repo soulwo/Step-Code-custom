@@ -16,6 +16,7 @@ import { type Static, Type } from "typebox";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { CHILD_SESSION_ORIGIN } from "../core/child-session.ts";
 import type { ExtensionAPI, ExtensionContext, ExtensionFactory, InlineExtension } from "../core/extensions/types.ts";
+import type { ModelQueueState } from "../core/model-fetch.ts";
 import type { NewSessionOptions } from "../core/session-manager.ts";
 import { resolveStepAgentDir, resolveStepConfigDir } from "../step/environment.ts";
 import {
@@ -43,6 +44,7 @@ import {
 	getLiveSubagentSession,
 	MAX_RETAINED_FINISHED_LANES,
 } from "./subagent/lane-lifecycle.ts";
+import type { SubagentModelRoute } from "./subagent/model-route.ts";
 import {
 	renderAgentNotification,
 	renderSubagentResult,
@@ -90,6 +92,8 @@ const MAX_PARALLEL_TASKS = 1000;
 export const MAX_JSON_LINE_BYTES = 2 * 1024 * 1024;
 const MAX_MESSAGES = 256;
 export const CHILD_MARKER = "STEPCODE_SUBAGENT_CHILD";
+/** Carries the parent's spawning tool call id into a child process; see `childSessionHeader`. */
+export const PARENT_TOOL_CALL_ID_ENV = "STEPCODE_PARENT_TOOL_CALL_ID";
 
 /**
  * Header fields a child agent process stamps on the session it creates, so the
@@ -98,10 +102,15 @@ export const CHILD_MARKER = "STEPCODE_SUBAGENT_CHILD";
  */
 export function childSessionHeader(
 	env: NodeJS.ProcessEnv = process.env,
-): Pick<NewSessionOptions, "origin" | "parentSessionId"> {
+): Pick<NewSessionOptions, "origin" | "parentSessionId" | "parentToolCallId"> {
 	if (env[CHILD_MARKER] !== "1") return {};
 	const parentSessionId = env.STEPCODE_USAGE_PARENT_SESSION_ID?.trim();
-	return { origin: CHILD_SESSION_ORIGIN, ...(parentSessionId ? { parentSessionId } : {}) };
+	const parentToolCallId = env[PARENT_TOOL_CALL_ID_ENV]?.trim();
+	return {
+		origin: CHILD_SESSION_ORIGIN,
+		...(parentSessionId ? { parentSessionId } : {}),
+		...(parentToolCallId ? { parentToolCallId } : {}),
+	};
 }
 
 export interface StepSubagentUsage {
@@ -128,6 +137,11 @@ export interface StepSubagentRunResult {
 	activeToolArgs?: string;
 	activeToolOutput?: string;
 	lastEvent?: string;
+	/**
+	 * Where the child's model request stands in the server-side queue: the call updated last when the child
+	 * has several in flight, absent once none waits. Live only; never part of a final result.
+	 */
+	queue?: import("../core/model-fetch.ts").ModelQueueState;
 	startedAt?: number;
 	updatedAt?: number;
 	/** True when a keep-alive rpc child is still running and can accept replies. */
@@ -144,10 +158,14 @@ export interface StepSubagentRunInput {
 	onModelRequest?: (event: import("../core/rate-limit.ts").ModelRequestProgress) => void;
 	parentCwd?: string;
 	parentSessionId?: string;
+	/** The parent's tool call that spawned this child; stamped on the child's session header. */
+	parentToolCallId?: string;
 	agent: StepAgentConfig;
 	task: string;
 	cwd: string;
 	model?: string;
+	/** Exact authorized route; the RPC runner verifies it before sending a prompt. */
+	expectedModelRoute?: SubagentModelRoute;
 	thinkingLevel?: ThinkingLevel;
 	signal?: AbortSignal;
 	onUpdate?: (result: StepSubagentRunResult) => void;
@@ -205,6 +223,8 @@ export interface StepSubagentResultRecord extends StepSubagentRunResult {
 	agent: string;
 	agentSource: StepAgentConfig["source"] | "unknown";
 	task: string;
+	/** Caller-supplied short label for the task; absent when the call gave none. */
+	description?: string;
 	/**
 	 * `queued`: not started yet (a later chain step, or a parallel task waiting
 	 * on maxConcurrency). `skipped`: a chain step that never started because an
@@ -214,6 +234,14 @@ export interface StepSubagentResultRecord extends StepSubagentRunResult {
 	step?: number;
 	worktreePath?: string;
 	worktreeBranch?: string;
+	/** Session id of the child process; its transcript is a read-only child session. */
+	sessionId?: string;
+	/**
+	 * When the record reached a final status (completed, failed, aborted, skipped).
+	 * Absent while queued or running; a background lane reports it in its
+	 * completion notice, since its tool result is written while still running.
+	 */
+	endedAt?: number;
 }
 
 export interface StepSubagentDetails {
@@ -296,13 +324,58 @@ export function resolveSubagentConcurrency(configured?: number, option?: number)
 	return SUBAGENT_MAX_CONCURRENCY_DEFAULT;
 }
 
-// Keep the model-facing contract identical to Pi's subagent example. Step
-// adapts discovery, process invocation, storage, telemetry, and theme only.
+/**
+ * The `model` parameter's description.
+ *
+ * Static by design. The catalog this points at is large and changes with
+ * credentials, so it lives behind the `models` tool and is read at call time; a
+ * pasted list would put the largest, most volatile text in the tool definition,
+ * which is the most expensive part of the cached prompt prefix to change.
+ *
+ * Kept to what a caller needs *before* choosing: the accepted forms, the
+ * instruction to read the catalog instead of guessing, and what omitting means.
+ * The consequences of naming a route the session cannot run are left out: that
+ * answer already arrives as a tool error when it matters, naming the provider's
+ * models, and a tool error is not part of the cached prefix. The provider hint
+ * is likewise left to the `models` tool's own parameter description, which is
+ * where a caller reads it.
+ *
+ * The instruction to look the id up rather than guess it is the load-bearing
+ * sentence: a guessed id either fails validation or, worse, resolves fuzzily to
+ * a different model than the caller meant.
+ */
+const SUBAGENT_MODEL_DESCRIPTION = [
+	"Model for this task's child, as `provider/modelId` or a bare id on this session's provider.",
+	"Do not guess the ID: look it up with the `models` tool.",
+	"Omit to inherit this session's model.",
+].join(" ");
+
+/**
+ * The short label a task shows in lists and headings. `task` is the child's
+ * full instruction and is far too long to identify a row, so a caller that
+ * starts several children of one agent type names each of them here.
+ */
+const SUBAGENT_DESCRIPTION_LABEL = "Short label (3-5 words) naming this task in the UI";
+
+/** A `tasks`/`chain` entry. Same shape as before plus the route. */
+export interface StepDelegatedTaskItem {
+	agent: string;
+	task: string;
+	description?: string;
+	cwd?: string;
+	model?: string;
+	isolateWorkspace?: boolean;
+	worktreeName?: string;
+	retainWorktree?: boolean;
+}
+
 export const StepTaskItem = Type.Object(
 	{
 		agent: Type.String({ description: "Name of the agent to invoke" }),
 		task: Type.String({ description: "Task to delegate to the agent" }),
+		description: Type.Optional(Type.String({ description: SUBAGENT_DESCRIPTION_LABEL })),
 		cwd: Type.Optional(Type.String({ description: "Working directory for the agent process" })),
+		model: Type.Optional(Type.String({ description: SUBAGENT_MODEL_DESCRIPTION })),
 	},
 	{ additionalProperties: false },
 );
@@ -311,7 +384,9 @@ export const StepChainItem = Type.Object(
 	{
 		agent: Type.String({ description: "Name of the agent to invoke" }),
 		task: Type.String({ description: "Task with optional {previous} placeholder for prior output" }),
+		description: Type.Optional(Type.String({ description: SUBAGENT_DESCRIPTION_LABEL })),
 		cwd: Type.Optional(Type.String({ description: "Working directory for the agent process" })),
+		model: Type.Optional(Type.String({ description: SUBAGENT_MODEL_DESCRIPTION })),
 	},
 	{ additionalProperties: false },
 );
@@ -331,10 +406,12 @@ const StepSubagentParamsSchema = Type.Object(
 	{
 		agent: Type.Optional(Type.String({ description: "Name of the agent to invoke (for single mode)" })),
 		task: Type.Optional(Type.String({ description: "Task to delegate (for single mode)" })),
+		description: Type.Optional(Type.String({ description: `${SUBAGENT_DESCRIPTION_LABEL} (for single mode)` })),
 		tasks: Type.Optional(Type.Array(StepTaskItem, { description: "Array of {agent, task} for parallel execution" })),
 		chain: Type.Optional(
 			Type.Array(StepChainItem, { description: "Array of {agent, task} for sequential execution" }),
 		),
+		model: Type.Optional(Type.String({ description: `${SUBAGENT_MODEL_DESCRIPTION} (single mode)` })),
 		agentScope: Type.Optional(StepAgentScopeSchema),
 		confirmProjectAgents: Type.Optional(
 			Type.Boolean({ description: "Prompt before running project-local agents. Default: true.", default: true }),
@@ -483,6 +560,36 @@ function appendMessage(messages: Message[], message: Message): void {
 	if (messages.length > MAX_MESSAGES) messages.splice(0, messages.length - MAX_MESSAGES);
 }
 
+/**
+ * A child may have several model calls in line at once (its own parallel tools, compaction beside a turn), each
+ * reported by queue id. They are folded here, off the result: a live frame is copied whole on every event, so the
+ * per-call map must not ride along. The result shows the call updated last, like the host does for its own session.
+ */
+const childQueueCalls = new WeakMap<StepSubagentRunResult, Map<string, ModelQueueState>>();
+
+function foldModelQueue(current: StepSubagentRunResult, event: Record<string, unknown>): void {
+	const queueId = typeof event.queueId === "string" ? event.queueId : "";
+	if (!queueId) return;
+	let calls = childQueueCalls.get(current);
+	if (!calls) {
+		calls = new Map();
+		childQueueCalls.set(current, calls);
+	}
+	// Re-inserted so the map's last entry is the call updated last.
+	calls.delete(queueId);
+	const queue = event.queue;
+	if (isRecordValue(queue) && (queue.state === "waiting" || queue.state === "ready")) {
+		const position = queue.position;
+		calls.set(queueId, {
+			state: queue.state,
+			...(typeof position === "number" && Number.isSafeInteger(position) && position >= 0 ? { position } : {}),
+		});
+	}
+	const newest = [...calls.values()].at(-1);
+	if (newest) current.queue = newest;
+	else delete current.queue;
+}
+
 export function parseJsonEvent(
 	line: string,
 	current: StepSubagentRunResult,
@@ -504,7 +611,9 @@ export function parseJsonEvent(
 	// JSON mode emits deltas without the cumulative assistant snapshot. Keep a
 	// small live projection for the parent renderer while retaining final
 	// messages as the authoritative result.
-	if (type === "message_start") {
+	if (type === "model_queue") {
+		foldModelQueue(current, candidate);
+	} else if (type === "message_start") {
 		current.activeText = "";
 		current.activeTool = undefined;
 		current.activeToolArgs = undefined;
@@ -848,7 +957,7 @@ export function createStepSubagentExtension(options: StepSubagentExtensionOption
 				const callParams = params as SubagentParams;
 				const foreground = (runParams: SubagentParams) =>
 					withSubagentListWidget(toolCallId, ctx, onUpdate, (update) =>
-						executeSubagent(runParams, signal, update, ctx, resolved),
+						executeSubagent(runParams, signal, update, ctx, resolved, undefined, toolCallId),
 					);
 				if (!callParams.run_in_background) return foreground(callParams);
 
@@ -864,7 +973,7 @@ export function createStepSubagentExtension(options: StepSubagentExtensionOption
 				const lane = lifecycle.launchLane(
 					callParams,
 					ctx,
-					preflight.run,
+					{ ...preflight.run, parentToolCallId: toolCallId },
 					resolveBackgroundTimeoutMs(callParams.timeout_seconds, settings?.timeoutSeconds),
 				);
 				if (typeof lane === "string") {

@@ -1,5 +1,14 @@
 // Core session management
 
+// The environment a child process starts from: the host's own, without the flag that says how the host
+// itself was launched. A child that needs Node mode asks for it explicitly.
+export {
+	childEnvironment,
+	ELECTRON_NODE_MODE_VARIABLE,
+	isElectronNodeHost,
+	nodeModeEnvironment,
+	stripNodeModeSelector,
+} from "@step-harness/agent-core";
 // The user-facing wording for an empty turn, and its reason type. A host that
 // renders a run needs both; re-exporting keeps it from depending on the provider
 // package directly.
@@ -39,11 +48,15 @@ export {
 	type AgentSessionConfig,
 	type AgentSessionEvent,
 	type AgentSessionEventListener,
+	type MessageSkillInvocations,
 	type ModelCycleResult,
+	messageSkillInvocations,
 	type ParsedSkillBlock,
 	type PromptOptions,
 	parseSkillBlock,
 	type SessionStats,
+	type SkillInstructionView,
+	type SubmitOptions,
 } from "./core/agent-session.ts";
 export { SessionImportFileNotFoundError } from "./core/agent-session-runtime.ts";
 export { readStoredCredential } from "./core/auth-storage.ts";
@@ -91,6 +104,12 @@ export {
 	type EventBus,
 	type EventBusController,
 } from "./core/event-bus.ts";
+export {
+	TOOL_EXECUTION_ENTRY_TYPE,
+	type ToolExecutionEndData,
+	type ToolExecutionOutcome,
+	type ToolExecutionStartData,
+} from "./core/execution-trace.ts";
 // Extension system
 export type {
 	AgentEndEvent,
@@ -247,6 +266,16 @@ export {
 	convertToLlm,
 	createCompactionSummaryMessage,
 } from "./core/messages.ts";
+export {
+	type ModelFetch,
+	type ModelFetchFactory,
+	type ModelFetchRequest,
+	ModelQueueChannel,
+	type ModelQueueExit,
+	type ModelQueueListener,
+	type ModelQueuePhase,
+	type ModelQueueState,
+} from "./core/model-fetch.ts";
 export { ModelRegistry } from "./core/model-registry.ts";
 export {
 	type ModelRequestCompleted,
@@ -410,6 +439,17 @@ export {
 export { BUILTIN_SLASH_COMMANDS } from "./core/slash-commands.ts";
 export { createSyntheticSourceInfo } from "./core/source-info.ts";
 export {
+	isThinkingTimingEntryType,
+	LEGACY_THINKING_TIMING_ENTRY_TYPE,
+	readThinkingObservation,
+	savedThinkingTimings,
+	THINKING_TIMING_ENTRY_TYPE,
+	ThinkingClock,
+	type ThinkingObservation,
+	type ThinkingTiming,
+	type ThinkingTimings,
+} from "./core/thinking-timing.ts";
+export {
 	type EditDiffResult,
 	generateDiffString,
 	generateUnifiedPatch,
@@ -499,6 +539,7 @@ export {
 	createUsageTotals,
 	getUsageCostBreakdown,
 } from "./core/usage-totals.ts";
+export { CronExecutionScope, renderCronExecution } from "./features/cron-execution.ts";
 export {
 	createStepExtension,
 	createStepExtensionInline,
@@ -528,7 +569,7 @@ export {
 	type StepCronRuntimeOptions,
 	stepCronExtensionInline,
 } from "./features/step-cron.ts";
-export { createStepProviderConfig, STEP_PROVIDER_ID } from "./features/step-provider/index.ts";
+export { createStepProviderConfig, isStepProvider, STEP_PROVIDER_ID } from "./features/step-provider/index.ts";
 export {
 	createStepRuntimeContextExtension,
 	type StepRuntimeContextExtensionOptions,
@@ -626,6 +667,11 @@ export {
 	migrateLegacyStepCredential,
 } from "./step/auth.ts";
 export {
+	resolveStepClientIdentity,
+	resolveStepClientName,
+	type StepClientIdentity,
+} from "./step/client-identity.ts";
+export {
 	isStepConfigCommand,
 	normalizeStepSessionSelectorArgs,
 	parseStepUpdateCommand,
@@ -708,6 +754,12 @@ export {
 export { ambiguousPluginServerNames, resolveStepMcpServer } from "./step/mcp.ts";
 export { describeStepMcpImportOutcome, runStepMcpImportPrompt } from "./step/mcp-import-prompt.ts";
 export { hasStoredMcpOAuthCredential, loginMcpServer, logoutMcpServer } from "./step/mcp-oauth.ts";
+export {
+	createStepModelQueueFactory,
+	type StepLimitScope,
+	type StepQueueClosedReason,
+	stepModelQueueStatusText,
+} from "./step/model-queue.ts";
 export { resolveStepLoginProfiles } from "./step/onboarding.ts";
 export {
 	AUTO_RESUME_PROMPT,
@@ -927,7 +979,6 @@ export { detectSupportedImageMimeTypeFromFile } from "./utils/mime.ts";
 export { openBrowser } from "./utils/open-browser.ts";
 export { armParentDeathGuard, type ParentDeathGuard } from "./utils/parent-death-guard.ts";
 export { canonicalizePath, getCwdRelativePath, isLocalPath, resolvePath } from "./utils/paths.ts";
-export { getPiUserAgent } from "./utils/pi-user-agent.ts";
 // Shell utilities
 export { getPowerShellConfig, getShellConfig, killTrackedDetachedChildren } from "./utils/shell.ts";
 export { loadAllHighlightLanguages } from "./utils/syntax-highlight.ts";

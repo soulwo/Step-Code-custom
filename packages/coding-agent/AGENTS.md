@@ -44,7 +44,7 @@ Core provides mechanisms that product features compose. Do not put a feature's s
 | Subagents | `step-subagent.ts`, `step-subagent-agents.ts`, `subagent/` | Agent definition discovery, persistent RPC children, lane lifecycles, notifications, results, and timeouts |
 | Workflows | `workflow/` | QuickJS VM, host bridge, agent runner, journal, budgets, path ACLs, progress, and session-scoped Ultracode activation |
 | Goal / cron | `step-schedule.ts`, `step-cron.ts` | Session-goal budgets and continuation; cron scheduling and durable jobs in trusted projects |
-| Other product capabilities | `step-questionnaire.ts`, `step-stream-recovery.ts`, `llama/` | User questionnaires, stream recovery, and local model integration |
+| Other product capabilities | `step-questionnaire.ts`, `step-stream-recovery.ts`, `repeat-tool-call.ts`, `llama/` | User questionnaires, stream recovery, the repeated tool call guard, and local model integration |
 
 Features connect through existing extension and session-event interfaces. Reuse core tools, sessions, and completion semantics rather than maintain another execution loop.
 
@@ -82,6 +82,7 @@ Features connect through existing extension and session-event interfaces. Reuse 
 - Bound diagnostic metadata as well as answer bodies, retain complete clipped snapshots through the owned output boundary, and compare completed answers by exact normalized identity rather than substrings. Keep the in-memory recent-answer cache bounded without deleting journal facts; scope retention errors to their originating turn.
 - Plan mode and structured task tracking are independent. Validate plan write paths; do not infer task state from reply numbering or completion markers.
 - Persist goal controls before applying them. Clearing a goal revokes continuation and cancels its corresponding run. Deliver cron jobs when the host is idle with no pending user messages; preserve durable-store locking, atomic replacement, and rollback on failure.
+- A fired cron job is one execution of an existing task: keep its stored message readable and show the model `renderCronExecution` through request projection; hold a `CronExecutionScope` from admission until full settlement. The extension owns the scope for jobs it fires; a host passing `executionScope` owns enter and release. Schedule-write authorization must not remove tools or rewrite the system prompt. See [scheduled execution](docs/scheduled-execution.md).
 - Configuration reads distinguish missing files, invalid TOML, and other I/O errors. Writes preserve fields such as `mcp_servers` from the read under the same lock; respect host-injected directories and project trust.
 - Interactive MCP connects in the background; print / RPC wait for the initial catalog. Shutdown cancels connections and registration; late tools must not enter a new session. Isolate OAuth credentials by server identity and URL; do not borrow another product's identity.
 - Preserve feedback consent, redaction, and endpoint injection. Public source must not embed private exporters, endpoints, or release configuration.

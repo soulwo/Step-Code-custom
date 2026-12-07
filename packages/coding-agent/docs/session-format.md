@@ -26,6 +26,12 @@ Sessions have a version field in the header:
 
 Existing sessions are automatically migrated to the current version (v3) when loaded.
 
+Version 3 accepts added optional fields, so a reader never has to rewrite an
+existing file to record new metadata. A future change that alters the meaning of
+an existing field must bump the version instead: an older build reads a session
+whose version is at or above its own without migrating it, so adding fields is
+the only change that stays compatible in both directions.
+
 ## Source Files
 
 Source on GitHub ([step-harness](https://github.com/stepfun-ai/step-harness)):
@@ -77,6 +83,18 @@ interface ToolCall {
 interface UserMessage {
   role: "user";
   content: string | (TextContent | ImageContent)[];
+  // Skills whose instructions this message carries, in injection order. Each
+  // entry points into the text block above, whose bytes were fixed when the
+  // message was recorded; readers use the spans instead of re-parsing the
+  // `<skill>` wrapper. Absent for messages recorded before spans were tracked
+  // and for messages that loaded no skill.
+  skills?: Array<{
+    name: string;
+    location: string;   // absolute path of the skill file
+    start: number;      // inclusive offset in the text block
+    end: number;        // exclusive offset in the text block
+    digest: string;     // SHA-256 of the recorded body
+  }>;
   timestamp: number;  // Unix ms
 }
 
@@ -272,6 +290,12 @@ A session created by a child agent (a subagent lane or workflow agent, spawned w
 
 ```json
 {"type":"session","version":3,"id":"subagent-uuid","timestamp":"2024-12-03T14:00:00.000Z","cwd":"/path/to/project","origin":"subagent","parentSessionId":"uuid"}
+```
+
+New sessions carry `dateContext: "runtime"`. Their calendar date is sampled into request-local runtime-context snapshots instead of the cached system prompt. Sessions without this field retain the legacy system-prompt date, but still receive the current date through an appended v2 runtime-context snapshot that explicitly overrides the older prompt value. Legacy sessions may carry `systemPromptDate` to freeze that prompt date across rebuilds; when it is absent, the original session-header timestamp supplies the date. Export and fork operations preserve both fields, so upgrading does not rewrite an existing session's prompt prefix and forks inherit the source session's mode.
+
+```json
+{"type":"session","version":3,"id":"uuid","timestamp":"2026-12-07T06:00:00.000Z","cwd":"/path/to/project","dateContext":"runtime"}
 ```
 
 ### SessionMessageEntry

@@ -292,6 +292,14 @@ function formatValidationPath(error: TLocalizedValidationError): string {
 	return path || "root";
 }
 
+function formatValidationMessage(error: TLocalizedValidationError): string {
+	if (error.keyword === "additionalProperties") {
+		const names = (error.params as { additionalProperties?: string[] }).additionalProperties;
+		if (names && names.length > 0) return `${error.message}: ${names.join(", ")}`;
+	}
+	return error.message;
+}
+
 /**
  * Finds a tool by name and validates the tool call arguments against its TypeBox schema
  * @param tools Array of tool definitions
@@ -315,6 +323,16 @@ export function validateToolCall(tools: Tool[], toolCall: ToolCall): any {
  * @throws Error with formatted message if validation fails
  */
 export function validateToolArguments(tool: Tool, toolCall: ToolCall): any {
+	// A call whose arguments did not arrive whole must never run: its `arguments`
+	// is empty by construction, so schema validation below would happily accept
+	// the wrong shape and execute a call the model never finished.
+	if (toolCall.argumentsError !== undefined) {
+		throw new Error(
+			`Arguments for tool "${toolCall.name}" did not arrive whole (${toolCall.argumentsError}). ` +
+				"The call was not executed. Re-issue it with complete arguments; if the content is large, write it in smaller pieces.",
+		);
+	}
+
 	const args = structuredClone(toolCall.arguments);
 	normalizeOptionalNulls(args, tool.parameters as JsonSchemaObject);
 	Value.Convert(tool.parameters, args);
@@ -341,7 +359,7 @@ export function validateToolArguments(tool: Tool, toolCall: ToolCall): any {
 	const errors =
 		validator
 			.Errors(args)
-			.map((error) => `  - ${formatValidationPath(error)}: ${error.message}`)
+			.map((error) => `  - ${formatValidationPath(error)}: ${formatValidationMessage(error)}`)
 			.join("\n") || "Unknown validation error";
 
 	const errorMessage = `Validation failed for tool "${toolCall.name}":\n${errors}\n\nReceived arguments:\n${JSON.stringify(toolCall.arguments, null, 2)}`;

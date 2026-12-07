@@ -33,8 +33,8 @@ import { splitDeferredTools } from "../utils/deferred-tools.ts";
 import { classifyProviderError, ProviderStreamError } from "../utils/error-kind.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { headersToRecord } from "../utils/headers.ts";
-import { parseJsonWithRepair, parseStreamingJson } from "../utils/json-parse.ts";
-import { getPiUserAgent } from "../utils/pi-user-agent.ts";
+import { parseFinalToolArguments, parseJsonWithRepair, parseStreamingJson } from "../utils/json-parse.ts";
+import { getPiUserAgent, type UserAgentClient } from "../utils/pi-user-agent.ts";
 import { providerRetryAfterMs, retryProviderRequest } from "../utils/provider-retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 
@@ -229,8 +229,11 @@ function mergeHeaders(...headerSources: (ProviderHeaders | undefined)[]): Provid
 	return merged;
 }
 
-function mergeClientHeaders(...headerSources: (ProviderHeaders | undefined)[]): ProviderHeaders {
-	return mergeHeaders({ "User-Agent": getPiUserAgent() }, ...headerSources);
+function mergeClientHeaders(
+	userAgent: UserAgentClient | undefined,
+	...headerSources: (ProviderHeaders | undefined)[]
+): ProviderHeaders {
+	return mergeHeaders({ "User-Agent": getPiUserAgent(userAgent) }, ...headerSources);
 }
 
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {
@@ -510,6 +513,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 					options?.fetch,
 					copilotDynamicHeaders,
 					cacheSessionId,
+					options?.userAgent,
 				);
 			}
 			let params = buildParams(model, context, options);
@@ -677,7 +681,14 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 								partial: output,
 							});
 						} else if (block.type === "toolCall") {
-							block.arguments = parseArguments(block, true) ?? parseStreamingJson(block.partialJson);
+							// Some gateways send the whole `input` on content_block_start and
+							// no deltas. `partialJson` is then empty, and the block already
+							// carries the complete value the provider sent.
+							if (block.partialJson !== "") {
+								const parsed = parseFinalToolArguments(block.partialJson);
+								block.arguments = parsed.arguments;
+								if (parsed.error !== undefined) block.argumentsError = parsed.error;
+							}
 							// Finalize in-place and strip the scratch buffer so replay only
 							// carries parsed arguments.
 							delete (block as { partialJson?: string }).partialJson;
@@ -738,6 +749,22 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			}
 			if (output.stopReason === "aborted" || output.stopReason === "error") {
 				throw new Error(output.errorMessage || "An unknown error occurred");
+			}
+
+			// Finalizing a tool call drops its scratch buffer, so a surviving buffer
+			// means no `content_block_stop` arrived for it. Some gateways stop after
+			// `message_delta`, and then `arguments` still holds the last streamed
+			// preview: the call must not run on a value the model never finished.
+			for (const block of output.content) {
+				if (block.type !== "toolCall") continue;
+				const scratch = (block as { partialJson?: string }).partialJson;
+				if (scratch === undefined) continue;
+				delete (block as { partialJson?: string }).partialJson;
+				// No deltas at all means the block never received arguments in the
+				// stream, so whatever `content_block_start` supplied is what it has.
+				if (scratch === "") continue;
+				block.arguments = {};
+				block.argumentsError = `the stream ended before the arguments were complete (${scratch.length} characters)`;
 			}
 
 			stream.push({ type: "done", reason: output.stopReason, message: output });
@@ -848,6 +875,7 @@ function createClient(
 	fetch?: typeof globalThis.fetch,
 	dynamicHeaders?: Record<string, string>,
 	sessionId?: string,
+	userAgent?: UserAgentClient,
 ): Anthropic {
 	// Adaptive thinking models have interleaved thinking built in, so skip the beta header.
 	const needsInterleavedBeta = interleavedThinking && model.compat?.forceAdaptiveThinking !== true;
@@ -871,6 +899,7 @@ function createClient(
 			dangerouslyAllowBrowser: true,
 			fetch,
 			defaultHeaders: mergeClientHeaders(
+				userAgent,
 				{
 					accept: "application/json",
 					"anthropic-dangerous-direct-browser-access": "true",
@@ -895,6 +924,7 @@ function createClient(
 			dangerouslyAllowBrowser: true,
 			fetch,
 			defaultHeaders: mergeClientHeaders(
+				userAgent,
 				{
 					accept: "application/json",
 					"anthropic-dangerous-direct-browser-access": "true",
@@ -912,6 +942,7 @@ function createClient(
 	const sessionAffinityHeaders: ProviderHeaders =
 		sessionId && getAnthropicCompat(model).sendSessionAffinityHeaders ? { "x-session-affinity": sessionId } : {};
 	const defaultHeaders = mergeClientHeaders(
+		userAgent,
 		{
 			accept: "application/json",
 			"anthropic-dangerous-direct-browser-access": "true",

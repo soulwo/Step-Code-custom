@@ -39,11 +39,12 @@ import { type StepTelemetryReporter, trackStepTelemetry } from "../step/telemetr
 import type { TraceHeaderPolicy } from "../step/telemetry-contract.ts";
 import { getThenRunCommand } from "../step/then-run.ts";
 import { applyStepTraceHeaders } from "../step/trace-headers.ts";
+import { createRepeatToolCallGuard } from "./repeat-tool-call.ts";
 import { isPlanExtensionMounted, planModeToolCallDecision } from "./step-plan.ts";
 import {
 	fetchStepModelEfforts,
+	isStepProvider,
 	registerStepProvider,
-	STEP_PROVIDER_ID,
 	stepModelsDetailBaseUrl,
 	stepThinkingLevelMap,
 } from "./step-provider/index.ts";
@@ -81,7 +82,7 @@ async function enrichStepModelEffort(
 	pi: ExtensionAPI,
 ): Promise<void> {
 	try {
-		if (!model || model.provider !== STEP_PROVIDER_ID) return;
+		if (!model || !isStepProvider(model)) return;
 		if (!model.thinkingLevelMap) {
 			const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
 			if (auth.ok && auth.apiKey) {
@@ -300,9 +301,16 @@ export function createStepExtension(options: StepExtensionOptions = {}): Extensi
 			},
 		});
 
+		const repeatGuard = createRepeatToolCallGuard(pi, {
+			enabled: () => options.stepSettings?.()?.getStepSettings().repeatToolCallGuard ?? true,
+		});
+
 		pi.on("session_start", (_event, ctx) => {
 			const generation = ++permissionSessionGeneration;
 			fullAccessAcknowledged = false;
+			// A repeat is judged against output the model can still see; a new or
+			// switched session cannot see the previous one's.
+			repeatGuard.reset();
 			// The status line reports this session's background commands. Re-subscribe on every
 			// start because a replaced session gets a new id; the previous subscription is dropped in
 			// `session_shutdown`.
@@ -393,6 +401,10 @@ export function createStepExtension(options: StepExtensionOptions = {}): Extensi
 		});
 
 		pi.on("tool_call", async (event, ctx) => {
+			// A call refused as a repeat is decided before plan mode and approval, so
+			// the user is never asked to approve work that will not run.
+			const repeatDecision = repeatGuard.decide(event.toolCallId);
+			if (repeatDecision) return repeatDecision;
 			if (
 				getThenRunCommand(event.toolName, event.input) !== undefined &&
 				!pi.getActiveTools().includes("run_command")
@@ -400,6 +412,7 @@ export function createStepExtension(options: StepExtensionOptions = {}): Extensi
 				return {
 					block: true,
 					reason: "then_run requires run_command, which is not available in this session; retry without then_run",
+					blockedBy: "then_run_unavailable",
 				};
 			}
 			// Plan mode decides its own denials here, ahead of the approval prompt.
@@ -441,11 +454,12 @@ export function createStepExtension(options: StepExtensionOptions = {}): Extensi
 		pi.on("before_provider_headers", (event, ctx) => {
 			const model = ctx.model;
 			if (!model) return;
-			// x-step-client marks every request. The session/workspace/provider
-			// attribution follows only Step-owned providers (native step + product
-			// proxies), keyed by provider id, so it never egresses to a distinct
-			// third-party provider. Caveat: overriding STEP_BASE_URL under the
-			// "step" id points that provider at another host and attribution follows.
+			// x-step-client marks every request. The session id additionally rides
+			// every request to a Step first-party host (api.stepfun.com / .ai) as
+			// x-session-id, keyed by the request URL host regardless of provider id.
+			// The remaining workspace/goal/provider attribution is policy-gated
+			// (allowlist + highSensitivityFields), so it never egresses to a
+			// third-party endpoint.
 			applyStepTraceHeaders(
 				event.headers,
 				{

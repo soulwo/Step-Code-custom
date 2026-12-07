@@ -14,6 +14,7 @@ import { rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { childEnvironment, isElectronNodeHost, nodeModeEnvironment } from "@step-harness/agent-core";
 import { forgetProcess, HOST_OWNER, registerProcess } from "../../core/process-registry.ts";
 import { waitForChildProcess } from "../../utils/child-process.ts";
 import {
@@ -24,6 +25,7 @@ import {
 	isRecordValue,
 	MAX_JSON_LINE_BYTES,
 	normalizeChildTools,
+	PARENT_TOOL_CALL_ID_ENV,
 	parseJsonEvent,
 	readSettledFailure,
 	type StepSubagentRunInput,
@@ -32,8 +34,11 @@ import {
 } from "../step-subagent.ts";
 import { WORKFLOW_ACL_ENV } from "../workflow/acl-extension.ts";
 import { liveSubagentSessions } from "./lane-lifecycle.ts";
+import { type SubagentModelRoute, sameSubagentRoute } from "./model-route.ts";
 
 const MAX_STDERR_CHARS = 32_000;
+/** Bound on the local `get_state` route handshake, which should answer at once. */
+const ROUTE_CHECK_TIMEOUT_MS = 15_000;
 
 /**
  * Handlers for one child stdout line in rpc mode. Lines are routed by JSON
@@ -133,6 +138,10 @@ type SubagentRpcCommand = Record<string, unknown> & { type: string; id?: string 
 
 interface SubagentRpcTurn {
 	promptId: string;
+	/** Set while a `get_state` handshake is outstanding for this turn. */
+	modelCheckId?: string;
+	/** The route this turn must confirm before its prompt is sent. */
+	expectedRoute?: SubagentModelRoute;
 	input: StepSubagentRunInput;
 	current: StepSubagentRunResult;
 	aborted: boolean;
@@ -218,12 +227,20 @@ export function resolveSubagentTurnIdleTimeoutMs(
  * there is no ACL: Node's `spawn` drops `undefined` values, which clears a value
  * inherited from `process.env` instead of leaking the parent's ACL to the child.
  */
-export function buildSubagentChildEnv(input: StepSubagentRunInput): NodeJS.ProcessEnv {
+export function buildSubagentChildEnv(
+	input: StepSubagentRunInput,
+	invocation: ReturnType<typeof currentStepInvocation>,
+): NodeJS.ProcessEnv {
+	// The child starts from a clean environment: the parent's launch mode is not part of its contract.
+	// Only our own Electron binary running a script needs Node mode to start at all.
+	const base =
+		invocation.command === process.execPath && isElectronNodeHost() ? nodeModeEnvironment() : childEnvironment();
 	return {
-		...process.env,
+		...base,
 		[CHILD_MARKER]: "1",
 		STEPCODE_USAGE_PARENT_CWD: input.parentCwd ?? input.workflowAcl?.baseCwd,
 		STEPCODE_USAGE_PARENT_SESSION_ID: input.parentSessionId,
+		[PARENT_TOOL_CALL_ID_ENV]: input.parentToolCallId,
 		STEP_DISABLE_WORKFLOW: "1",
 		STEP_DISABLE_CRON: "1",
 		STEP_DISABLE_GOAL: "1",
@@ -244,6 +261,9 @@ export async function createSubagentRpcSession(
 	// list. Serialized transports default to durable events, so ask for them.
 	const args = ["--mode", "rpc", "--session-id", sessionId, "--include-live-events"];
 	const model = input.agent.model ?? input.model;
+	// CLI matching is fuzzy and can fall back to another provider. A subagent
+	// must confirm the exact authorized route before it sends any prompt.
+	const expectedRoute = input.expectedModelRoute;
 	if (model) args.push("--model", model);
 	if (input.thinkingLevel && !input.agent.model) args.push("--thinking", input.thinkingLevel);
 	const tools = normalizeChildTools(input.agent.tools);
@@ -257,7 +277,7 @@ export async function createSubagentRpcSession(
 	const invocation = currentStepInvocation(args);
 	const child = spawn(invocation.command, invocation.args, {
 		cwd: input.cwd,
-		env: buildSubagentChildEnv(input),
+		env: buildSubagentChildEnv(input, invocation),
 		shell: false,
 		stdio: ["pipe", "pipe", "pipe"],
 	});
@@ -269,7 +289,9 @@ export async function createSubagentRpcSession(
 		registerProcess({
 			pid: childPid,
 			kind: "subagent",
-			ownerId: input.parentSessionId ?? HOST_OWNER,
+			// A workflow agent names its parent session only for the child's session
+			// header; its process stays host-owned, as before, and is stopped by the run.
+			ownerId: (input.workflowAcl ? undefined : input.parentSessionId) ?? HOST_OWNER,
 			label: `subagent ${sessionId}`,
 			cwd: input.cwd,
 		});
@@ -295,6 +317,20 @@ export async function createSubagentRpcSession(
 	const turnIdleTimeoutMs = input.turnIdleTimeoutMs ?? resolveSubagentTurnIdleTimeoutMs();
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	let wallTimer: ReturnType<typeof setTimeout> | undefined;
+	let routeTimer: ReturnType<typeof setTimeout> | undefined;
+	let tempDirRemoval: Promise<void> | undefined;
+
+	/**
+	 * Remove the temp dir at most once. The spawn-error and exit handlers can
+	 * both request it, and on Windows a second concurrent removal of the same
+	 * directory fails with EPERM; unhandled, that rejection terminates the host.
+	 */
+	const removeTempDir = (): Promise<void> => {
+		tempDirRemoval ??= rm(tempDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {
+			// Best effort: the directory lives under the OS temp root.
+		});
+		return tempDirRemoval;
+	};
 
 	const clearIdleWatchdog = (): void => {
 		if (!idleTimer) return;
@@ -350,6 +386,35 @@ export async function createSubagentRpcSession(
 	/** Any byte from the child counts as progress and resets the idle budget. */
 	const noteChildActivity = (): void => {
 		if (turn) armIdleWatchdog();
+	};
+
+	/**
+	 * Bound the `get_state` route handshake.
+	 *
+	 * The turn's other timers are deliberately generous (a turn may legitimately
+	 * run for an hour), but a child that never answers the handshake would sit
+	 * there until the idle budget expires. This handshake is one local round trip,
+	 * so a short limit is enough and a clear error beats a silent wait.
+	 */
+	const armRouteCheck = (): void => {
+		clearRouteCheck();
+		if (!turn?.modelCheckId) return;
+		const active = turn;
+		routeTimer = setTimeout(() => {
+			if (turn !== active || active.modelCheckId === undefined) return;
+			settleTurn((current) => {
+				current.exitCode = 1;
+				current.stopReason = "error";
+				current.errorMessage = `Subagent did not answer the route check within ${Math.round(ROUTE_CHECK_TIMEOUT_MS / 1000)}s`;
+				closeStdin();
+			});
+		}, ROUTE_CHECK_TIMEOUT_MS);
+		routeTimer.unref?.();
+	};
+
+	const clearRouteCheck = (): void => {
+		if (routeTimer) clearTimeout(routeTimer);
+		routeTimer = undefined;
 	};
 
 	const appendStderr = (text: string): void => {
@@ -408,8 +473,11 @@ export async function createSubagentRpcSession(
 		turn = undefined;
 		clearIdleWatchdog();
 		clearWallClock();
+		clearRouteCheck();
 		active.cleanup?.();
 		finalize(active.current, active.aborted);
+		// A turn that ended is out of every line, whatever its last report said; a final result never carries it.
+		delete active.current.queue;
 		active.current.updatedAt = Date.now();
 		if (sessionFile) active.current.sessionFile = sessionFile;
 		active.current.sessionId = sessionId;
@@ -427,6 +495,64 @@ export async function createSubagentRpcSession(
 			onResponse: (response) => {
 				const commandType = response.id ? pendingCommandAcks.get(response.id) : undefined;
 				if (response.id) pendingCommandAcks.delete(response.id);
+				const active = turn;
+				const expectedRoute = active?.expectedRoute;
+				if (active?.modelCheckId && response.id === active.modelCheckId && expectedRoute) {
+					active.modelCheckId = undefined;
+					clearRouteCheck();
+					// The handshake response carries the child's session file too, so take
+					// it before any branch settles; otherwise an abort here would lose it.
+					const file = response.data?.sessionFile;
+					if (typeof file === "string" && file) sessionFile = file;
+					if (active.aborted) {
+						settleTurn((current) => {
+							current.exitCode = 0;
+							current.stopReason = "aborted";
+							current.errorMessage = "Subagent was aborted";
+						});
+						return;
+					}
+					const actual = response.data?.model;
+					const actualRoute: SubagentModelRoute | undefined =
+						isRecordValue(actual) &&
+						typeof actual.provider === "string" &&
+						typeof actual.id === "string" &&
+						actual.provider !== "" &&
+						actual.id !== ""
+							? { provider: actual.provider, model: actual.id }
+							: undefined;
+					if (
+						response.success !== true ||
+						actualRoute === undefined ||
+						!sameSubagentRoute(actualRoute, expectedRoute)
+					) {
+						// Name what actually answered, and why it was rejected: "get_state
+						// failed" and "the child resolved elsewhere" need different fixes.
+						const reason =
+							response.success !== true
+								? `the route check failed: ${response.error ?? "unknown error"}`
+								: `it resolved to ${actualRoute === undefined ? "an unknown route" : `${actualRoute.provider}/${actualRoute.model}`}`;
+						settleTurn((current) => {
+							current.exitCode = 1;
+							current.stopReason = "error";
+							current.errorMessage = `Subagent did not resolve to the authorized LLM route "${expectedRoute.provider}/${expectedRoute.model}": ${reason}`;
+							closeStdin();
+						});
+						return;
+					}
+					if (!send({ type: "prompt", id: active.promptId, message: active.input.task })) {
+						settleTurn((current) => {
+							current.exitCode = 1;
+							current.stopReason = "error";
+							current.errorMessage = "Failed to write the task to the subagent's stdin";
+						});
+					} else if (!sessionFile) {
+						// The handshake response may omit the path (for example a session
+						// with no file); ask once more so live frames can still name it.
+						send({ type: "get_state", id: stateRequestId });
+					}
+					return;
+				}
 				if (response.id === stateRequestId) {
 					// The session-file probe is best effort; a failure only omits the path.
 					const file = response.data?.sessionFile;
@@ -510,9 +636,13 @@ export async function createSubagentRpcSession(
 			current.stopReason = "error";
 			current.errorMessage = processError;
 		});
-		void rm(tempDir, { recursive: true, force: true });
+		void removeTempDir();
 	});
+	let exitHandled = false;
+	/** Runs once: `close` and the bounded `exitStatus` drain both report the same exit. */
 	const finishExitedChild = (code: number | null): void => {
+		if (exitHandled) return;
+		exitHandled = true;
 		childExited = true;
 		if (childPid) forgetProcess(childPid);
 		dropFromRegistry();
@@ -521,6 +651,7 @@ export async function createSubagentRpcSession(
 		for (const timer of exitTimers) clearTimeout(timer);
 		if (stdoutBuffer.trim()) handleLine(stdoutBuffer.trim());
 		stdoutBuffer = "";
+		const modelCheckPending = turn?.modelCheckId !== undefined;
 		settleTurn((current, aborted) => {
 			current.exitCode = code ?? 1;
 			if (aborted) {
@@ -529,12 +660,16 @@ export async function createSubagentRpcSession(
 			} else if (processError) {
 				current.stopReason = "error";
 				current.errorMessage = processError;
+			} else if (modelCheckPending) {
+				current.exitCode = 1;
+				current.stopReason = "error";
+				current.errorMessage = "Subagent exited before confirming its authorized LLM route";
 			} else if ((code ?? 1) !== 0 && current.stopReason === undefined) {
 				current.stopReason = "error";
 				current.errorMessage = current.errorMessage ?? `Subagent exited with code ${code ?? 1}`;
 			}
 		});
-		void rm(tempDir, { recursive: true, force: true });
+		void removeTempDir();
 	};
 	child.once("exit", () => {
 		childExited = true;
@@ -564,8 +699,12 @@ export async function createSubagentRpcSession(
 				updatedAt: Date.now(),
 			};
 			idleStderr = "";
+			// The route is per turn: a lane can start on the parent's model and be
+			// handed a route later, or keep the one it was launched with.
+			const turnRoute = turnInput.expectedModelRoute ?? expectedRoute;
 			const active: SubagentRpcTurn = {
 				promptId,
+				...(turnRoute ? { modelCheckId: randomUUID(), expectedRoute: turnRoute } : {}),
 				input: turnInput,
 				current,
 				aborted: turnInput.signal?.aborted === true,
@@ -603,7 +742,10 @@ export async function createSubagentRpcSession(
 				turnInput.signal.addEventListener("abort", onAbort, { once: true });
 				active.cleanup = () => turnInput.signal?.removeEventListener("abort", onAbort);
 			}
-			if (!send({ type: "prompt", id: promptId, message: turnInput.task })) {
+			const command: SubagentRpcCommand = active.modelCheckId
+				? { type: "get_state", id: active.modelCheckId }
+				: { type: "prompt", id: promptId, message: turnInput.task };
+			if (!send(command)) {
 				settleTurn((result) => {
 					result.exitCode = 1;
 					result.stopReason = "error";
@@ -611,7 +753,8 @@ export async function createSubagentRpcSession(
 				});
 				return;
 			}
-			if (!sessionFile) send({ type: "get_state", id: stateRequestId });
+			if (!sessionFile && !active.modelCheckId) send({ type: "get_state", id: stateRequestId });
+			armRouteCheck();
 			armIdleWatchdog();
 			armWallClock(turnInput.turnTimeoutMs);
 		});
@@ -638,10 +781,14 @@ export async function createSubagentRpcSession(
 					// Already gone; the exit handlers settle the rest.
 				}
 			}
-			try {
-				rmSync(tempDir, { recursive: true, force: true });
-			} catch {
-				// Best effort: the directory lives under the OS temp root.
+			// An async removal already in flight owns the directory; racing it is what fails on Windows.
+			if (!tempDirRemoval) {
+				try {
+					rmSync(tempDir, { recursive: true, force: true });
+					tempDirRemoval = Promise.resolve();
+				} catch {
+					// Best effort: left for the async removal when the child exits.
+				}
 			}
 		},
 	};

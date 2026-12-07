@@ -29,9 +29,11 @@ import {
 	classifyIncompleteAssistantTurn,
 	contentBlocks,
 	contentText,
+	estimateTextTokens,
 	INCOMPLETE_TURN_MESSAGES,
 	type IncompleteTurnReason,
 	isIncompleteAssistantTurn,
+	isTruncatedWithoutOutput,
 } from "@step-harness/providers";
 import type {
 	AssistantMessage,
@@ -41,6 +43,7 @@ import type {
 	Message,
 	Model,
 	ProviderHeaders,
+	SkillInvocation,
 	TextContent,
 	ToolResultMessage,
 	Usage,
@@ -52,24 +55,34 @@ import {
 	isContextOverflow,
 	isRecoverableLength,
 	isRetryableAssistantError,
+	isUnnamedOverflowRejection,
 	modelsAreEqual,
 	type RetryCallbacks,
 	resetApiProviders,
 	streamSimple,
 } from "@step-harness/providers/compat";
 import { getAgentDir } from "../config.ts";
+import { AUTO_RESUME_PROMPT } from "../step/permissions.ts";
 import { redactSecretString } from "../step/secret-redaction.ts";
 import { getThemeByName, theme } from "../theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
+import {
+	renderLeadingSkillBlocks,
+	renderSkillInstructions,
+	type SkillInstructionsInput,
+	takeLeadingSkillCommands,
+} from "../utils/skill-block.ts";
 import { sleep } from "../utils/sleep.ts";
 import { normalizeToolResultImages } from "../utils/tool-result-images.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
+	assistantTextCapFor,
 	type CompactionPreparation,
 	type CompactionResult,
 	type CompactionSettings,
 	calculateContextTokens,
+	capOversizedAssistantText,
 	collectEntriesForBranchSummary,
 	compact,
 	estimateContextTokens,
@@ -78,7 +91,9 @@ import {
 	type ProjectionByRuleStats,
 	prepareCompaction,
 	projectContextForRequest,
+	resolveCompactionThinkingLevel,
 	resolveCompactionThreshold,
+	resolveEffectiveKeepRecentTokens,
 	shouldCompact,
 } from "./compaction/index.ts";
 import { AutoClmController, type AutoClmResult } from "./compaction/live-context/auto-compaction.ts";
@@ -89,8 +104,14 @@ import {
 	type LiveContextStatus,
 } from "./compaction/live-context/manager.ts";
 import { StableContextNotices } from "./compaction/live-context/stable-notices.ts";
-import { formatRetryPolicy, formatSummaryDiagnostics, SummaryFailure } from "./compaction/summary-diagnostics.ts";
+import {
+	formatRetryPolicy,
+	formatSummaryDiagnostics,
+	isTruncatedSummaryFailure,
+	SummaryFailure,
+} from "./compaction/summary-diagnostics.ts";
 import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "./defaults.ts";
+import { SessionExecutionTrace } from "./execution-trace.ts";
 import { exportSessionToHtml, type ToolHtmlRenderer } from "./export-html/index.ts";
 import { createToolHtmlRenderer } from "./export-html/tool-renderer.ts";
 import {
@@ -128,11 +149,13 @@ import {
 	recordIncompleteTurn,
 } from "./incomplete-turn-recovery.ts";
 import { type BashExecutionMessage, type CustomMessage, convertToLlm } from "./messages.ts";
+import type { ModelQueueChannel, ModelQueueState } from "./model-fetch.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import { isRateLimitError, rateLimitDelay } from "./rate-limit.ts";
-import { readRequestUsage } from "./request-provenance.ts";
+import type { RequestLedger } from "./request-provenance.ts";
+import type { RequestTeardowns } from "./request-teardowns.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
 import type { AgentRunFailure } from "./run-failure.ts";
 import { exportSessionToJsonl } from "./session-export.ts";
@@ -148,7 +171,13 @@ import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapp
 import { boundToolResultContent } from "./tools/tool-output.ts";
 import { addUsageToTotals, createUsageTotals, entryUsage } from "./usage-totals.ts";
 
-export { type ParsedSkillBlock, parseSkillBlock } from "../utils/skill-block.ts";
+export {
+	type MessageSkillInvocations,
+	messageSkillInvocations,
+	type ParsedSkillBlock,
+	parseSkillBlock,
+	type SkillInstructionView,
+} from "../utils/skill-block.ts";
 export type { AgentRunFailure } from "./run-failure.ts";
 
 /** Session-specific events that extend the core AgentEvent */
@@ -205,6 +234,20 @@ export type AgentSessionEvent =
 	| { type: "summarization_retry_finished" }
 	| { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
 	| { type: "bash_execution_update"; id?: string; delta: string }
+	| {
+			/**
+			 * A model request is in a server-side line (`queue`: waiting with its
+			 * place, or ready once admitted), or left it (`queue: null`, with
+			 * `closedReason` when the server closed its place). Reported by the
+			 * host's model-fetch wrapper. A live frame (see
+			 * `session-event-durability.ts`): records skip it, live consumers and
+			 * `--include-live-events` streams (a subagent's parent) receive it.
+			 */
+			type: "model_queue";
+			queueId: string;
+			queue: ModelQueueState | null;
+			closedReason?: string;
+	  }
 	| {
 			/** Request-time lightweight context projection telemetry (step.compaction.contextProjection). */
 			type: "context_projection";
@@ -302,6 +345,17 @@ export interface AgentSessionConfig {
 	sessionStartEvent?: SessionStartEvent;
 	/** Optional product identity used by the default system prompt. */
 	systemPromptProduct?: SystemPromptProduct;
+	/**
+	 * Settled model requests from the agent's stream function, so the session can
+	 * record every request (failures and summaries included) as
+	 * `step.usage_provenance`. Without one only replies whose provenance rides on
+	 * the message are recorded.
+	 */
+	requestLedger?: RequestLedger;
+	/** Queue reports from the model-fetch wrappers of this session's requests, published as `model_queue`. */
+	modelQueue?: ModelQueueChannel;
+	/** Work this session's model requests still owe; see {@link AgentSession.settleRequestTeardowns}. */
+	requestTeardowns?: RequestTeardowns;
 }
 
 export interface ExtensionBindings {
@@ -341,6 +395,16 @@ export interface PromptOptions {
 export interface ModelMutationOptions {
 	/** Persist the new value to global defaults. Defaults to session-only. */
 	persist?: boolean;
+}
+
+/**
+ * Options for `AgentSession.submit()`: everything `prompt()` takes, except the
+ * queueing choice, which is a preference rather than a requirement because
+ * `submit()` reads the run state itself.
+ */
+export interface SubmitOptions extends Omit<PromptOptions, "streamingBehavior"> {
+	/** How the input joins a run that is already going. Defaults to "steer". */
+	duringRun?: "steer" | "followUp";
 }
 
 /** Result from cycleModel() */
@@ -384,10 +448,10 @@ function estimateMessagesTokens(messages: AgentMessage[]): number {
 	return tokens;
 }
 
-/** Approximate tokens of the system prompt and tool schemas, using the same chars/4 heuristic as messages. */
+/** Approximate tokens of the system prompt and tool schemas, priced like messages (UTF-8 bytes / 4). */
 function estimateRequestOverheadTokens(context: AgentContext): number {
 	const tools = (context.tools ?? []).map(({ name, description, parameters }) => ({ name, description, parameters }));
-	return Math.ceil(((context.systemPrompt ?? "").length + JSON.stringify(tools).length) / 4);
+	return estimateTextTokens(context.systemPrompt ?? "") + estimateTextTokens(JSON.stringify(tools));
 }
 
 // ============================================================================
@@ -396,6 +460,42 @@ function estimateRequestOverheadTokens(context: AgentContext): number {
 
 /** Consecutive automatic threshold-compaction failures after which v2 pauses automatic compaction. */
 const AUTO_COMPACTION_FAILURE_LIMIT = 3;
+
+/** Maximum distinct attempt fingerprints retained in the threshold-compaction breaker. */
+const MAX_THRESHOLD_COMPACTION_FAILURE_FINGERPRINTS = 16;
+
+function formatDeterministicCompactionPauseMessage(degradations?: string[]): string {
+	const droppedReasoning = degradations?.includes("thinking-off") ?? false;
+	const tightenedTarget = degradations?.includes("tight-target") ?? false;
+	const qualifier =
+		droppedReasoning && tightenedTarget
+			? "even after dropping reasoning and tightening the target"
+			: tightenedTarget
+				? "even after tightening the target"
+				: droppedReasoning
+					? "even after dropping reasoning"
+					: "even after truncation recovery";
+	return `\nAutomatic compaction is paused: the summary hit the output limit ${qualifier}. Run /compact to retry; a successful compaction resumes it.`;
+}
+
+/**
+ * Commands `_handleLiveContextCommand` answers itself, before any registered
+ * extension command. They are dispatched by `prompt()` like any other command,
+ * so a host that queues or steers them as text sends the literal line to the
+ * model instead.
+ */
+const LIVE_CONTEXT_COMMAND_NAMES: ReadonlySet<string> = new Set(["clm", "clm-compact"]);
+
+/**
+ * The `<name>` of a leading `/<name>` line, split the way the kernel splits it
+ * (up to the first space), or undefined when `text` is not one. `/skill:x` and
+ * `/template` are names too — they are simply not commands.
+ */
+function slashCommandNameOf(text: string): string | undefined {
+	if (!text.startsWith("/")) return undefined;
+	const spaceIndex = text.indexOf(" ");
+	return spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
+}
 
 // ============================================================================
 // AgentSession Class
@@ -453,8 +553,14 @@ export class AgentSession {
 	private _autoClmAbortController?: AbortController;
 	private _manualClm = false;
 	private _nativeThresholdBoundary?: string;
-	/** Consecutive failed automatic threshold compactions; v2 pauses automatic compaction at the limit. */
-	private _thresholdCompactionFailures = 0;
+	/**
+	 * Consecutive failed automatic threshold compactions, keyed by the identity of each
+	 * attempt that failed (bounded to {@link MAX_THRESHOLD_COMPACTION_FAILURE_FINGERPRINTS}).
+	 * A different summarizer, output cap, context window or thinking level is a genuinely
+	 * new attempt whose failures start from zero without overwriting earlier fingerprints;
+	 * switching back to a previously failed key resumes its count until a compaction succeeds.
+	 */
+	private readonly _thresholdCompactionFailures = new Map<string, number>();
 	/**
 	 * What `_runAgentPrompt` measured for the prompt's first request. The before-request hook skips its
 	 * check only when the outgoing request still matches, so input added afterwards is measured again.
@@ -563,6 +669,21 @@ export class AgentSession {
 		this._baseToolsOverride = config.baseToolsOverride;
 		this._sessionStartEvent = config.sessionStartEvent ?? { type: "session_start", reason: "startup" };
 		this._systemPromptProduct = config.systemPromptProduct;
+		this._trace = new SessionExecutionTrace({
+			append: (customType, data) => this.sessionManager.appendCustomEntry(customType, data),
+			sessionId: () => this.sessionManager.getSessionId(),
+			...(config.requestLedger ? { ledger: config.requestLedger } : {}),
+		});
+		this._modelQueue = config.modelQueue;
+		this._requestTeardowns = config.requestTeardowns;
+		this._modelQueue?.connect((queueId, queue, exit) =>
+			this._emit({
+				type: "model_queue",
+				queueId,
+				queue,
+				...(exit?.closedReason === undefined ? {} : { closedReason: exit.closedReason }),
+			}),
+		);
 
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
@@ -673,6 +794,7 @@ export class AgentSession {
 	 */
 	private _installAgentToolHooks(): void {
 		this.agent.transformToolResult = (content, signal) => this._boundToolContent(content, signal);
+		this.agent.onToolExecutionStarted = this._trace.onToolStarted;
 
 		this.agent.beforeToolCall = async ({ toolCall, args }) => {
 			const runner = this._extensionRunner;
@@ -776,10 +898,12 @@ export class AgentSession {
 		// While paused, skip measurement too: a persistent estimator fault must stop being retried.
 		if (this._thresholdCompactionPaused()) return context;
 		const previousCompaction = getLatestCompactionEntry(this.sessionManager.getBranch())?.id;
+		// The model and attempt identity the request will use; a maintenance fault is counted against it.
+		const model = this.model;
+		const attemptFingerprint = model ? this._thresholdCompactionFingerprint(model) : undefined;
 		try {
 			const automatic = await this._runAutomaticClm(context, signal);
 			if (!automatic?.attempted) {
-				const model = this.model;
 				if (
 					model &&
 					model.contextWindow > 0 &&
@@ -796,7 +920,7 @@ export class AgentSession {
 		} catch (error) {
 			// Maintenance is optional for this request: send it as-is, and let overflow recovery cover a
 			// request that does not fit. _runAutoCompaction reports its own failures.
-			if (!signal?.aborted) this._recordMaintenanceFault(error);
+			if (!signal?.aborted) this._recordMaintenanceFault(error, model, attemptFingerprint);
 		}
 		// Only native compaction rebuilds canonical state. Otherwise keep the loop context
 		// while CLM overlays its existing prefix.
@@ -846,19 +970,92 @@ export class AgentSession {
 		return { ...settings, reserveTokens: model.contextWindow - threshold };
 	}
 
+	/**
+	 * Resolve effective `keepRecentTokens` for a model, capping window-based
+	 * auto-scaling to 25% of the resolved compaction trigger threshold so tighter
+	 * ceilings such as `tokenLimit` or high `reserveTokens` never prevent
+	 * compaction from finding older history to summarize.
+	 */
+	private _resolveEffectiveKeepRecentTokens(model: Model<any> | undefined, configured: number): number {
+		if (!model) return configured;
+		const trigger = this.settingsManager.getCompactionTriggerSettings();
+		const threshold =
+			trigger.policy === "v2"
+				? resolveCompactionThreshold(model, trigger)
+				: model.contextWindow > 0
+					? Math.max(0, model.contextWindow - this.settingsManager.getCompactionReserveTokens())
+					: undefined;
+		const maxAutoTokens = threshold !== undefined && threshold > 0 ? Math.floor(threshold * 0.25) : undefined;
+		return resolveEffectiveKeepRecentTokens(
+			configured,
+			model.contextWindow,
+			this.settingsManager.hasExplicitCompactionKeepRecentTokens(),
+			maxAutoTokens,
+		);
+	}
+
 	/** Automatic threshold maintenance pauses after repeated failures until a compaction succeeds. */
-	private _thresholdCompactionPaused(): boolean {
-		return this._usesTriggerPolicyV2() && this._thresholdCompactionFailures >= AUTO_COMPACTION_FAILURE_LIMIT;
+	private _thresholdCompactionPaused(fingerprint?: string): boolean {
+		if (!this._usesTriggerPolicyV2()) return false;
+		const key = fingerprint ?? (this.model ? this._thresholdCompactionFingerprint(this.model) : undefined);
+		if (!key) return false;
+		// Only the attempt that failed is paused. A different summarizer, output cap,
+		// window or thinking level gets its own chance, so the pause must not follow it.
+		return (this._thresholdCompactionFailures.get(key) ?? 0) >= AUTO_COMPACTION_FAILURE_LIMIT;
+	}
+
+	/**
+	 * Identity of an automatic threshold compaction attempt. Everything that decides
+	 * whether the same request can succeed again is part of it: the summarizer, its
+	 * output cap, the context window that sets the trigger, and the thinking level the
+	 * summary request will use. Switching models to another key gets its own count;
+	 * switching back resumes the original key's count.
+	 */
+	private _thresholdCompactionFingerprint(model: Model<any>, thinkingLevel?: ThinkingLevel): string {
+		const effectiveThinking =
+			thinkingLevel ??
+			resolveCompactionThinkingLevel(model, this.thinkingLevel, this.settingsManager.getCompactionThinkingLevel());
+		return [
+			`${model.provider}/${model.id}`,
+			`maxTokens=${model.maxTokens}`,
+			`window=${model.contextWindow}`,
+			`thinking=${effectiveThinking}`,
+		].join("|");
+	}
+
+	/** Record a threshold-compaction failure against the snapshotted attempt fingerprint. */
+	private _recordThresholdCompactionFailure(fingerprint: string, deterministic = false): void {
+		const previous = this._thresholdCompactionFailures.get(fingerprint) ?? 0;
+		// Refresh insertion order so recently active keys are kept over older ones.
+		this._thresholdCompactionFailures.delete(fingerprint);
+		// A deterministic failure (the recovery ladder is spent) cannot succeed on an
+		// identical retry, so it saturates the budget instead of spending it one by one.
+		this._thresholdCompactionFailures.set(fingerprint, deterministic ? AUTO_COMPACTION_FAILURE_LIMIT : previous + 1);
+		while (this._thresholdCompactionFailures.size > MAX_THRESHOLD_COMPACTION_FAILURE_FINGERPRINTS) {
+			const oldest = this._thresholdCompactionFailures.keys().next().value;
+			if (oldest === undefined) break;
+			this._thresholdCompactionFailures.delete(oldest);
+		}
+	}
+
+	/** Clear recorded failure counts after a compaction or CLM edit succeeded. */
+	private _clearThresholdCompactionFailures(): void {
+		this._thresholdCompactionFailures.clear();
 	}
 
 	/**
 	 * Record an unexpected throw while measuring or preparing automatic maintenance. It is persisted as a
 	 * compaction failure diagnostic and counts toward the pause, so a persistent fault stops being retried.
 	 */
-	private _recordMaintenanceFault(error: unknown): void {
-		this._thresholdCompactionFailures++;
+	private _recordMaintenanceFault(
+		error: unknown,
+		model: Model<any> | undefined = this.model,
+		fingerprint?: string,
+	): void {
+		const key = fingerprint ?? (model ? this._thresholdCompactionFingerprint(model) : undefined);
+		if (key) this._recordThresholdCompactionFailure(key);
 		try {
-			this._recordCompactionFailure(error, "threshold");
+			this._recordCompactionFailure(error, "threshold", { model, fingerprint: key });
 		} catch {
 			// Callers must not throw; the counted failure above still bounds retries.
 		}
@@ -903,15 +1100,26 @@ export class AgentSession {
 	/**
 	 * Wrap the agent's `convertToLlm` with request-time lightweight context
 	 * projection. Runs right before each model request, after the base
-	 * AgentMessage -> Message conversion. Controlled by
-	 * `step.compaction.contextProjection = "lightweight-v1"`; the session
-	 * transcript is never modified, only the outgoing request messages.
+	 * AgentMessage -> Message conversion. The transcript is never modified, only
+	 * the outgoing request messages.
+	 *
+	 * Two things happen here, and they differ in when they apply:
+	 * - Oversized historical assistant replies are capped unconditionally. A reply
+	 *   that filled its output budget with a loop is unsafe to replay at any
+	 *   context size, so this is not subject to the projection setting.
+	 * - Everything else is controlled by
+	 *   `step.compaction.contextProjection = "lightweight-v1"`.
 	 */
 	private _installContextProjection(): void {
 		const baseConvertToLlm = this.agent.convertToLlm;
 		this.agent.convertToLlm = async (agentMessages: AgentMessage[]): Promise<Message[]> => {
 			const llmMessages = await baseConvertToLlm(agentMessages);
-			return this._projectLlmContext(agentMessages, llmMessages);
+			// The cap follows the active model: a reply the model could legitimately
+			// have produced is never shortened.
+			const capped = capOversizedAssistantText(llmMessages, {
+				maxChars: assistantTextCapFor(this.model?.maxTokens),
+			});
+			return this._projectLlmContext(agentMessages, capped);
 		};
 	}
 
@@ -1084,7 +1292,7 @@ export class AgentSession {
 		}
 		if (!result.attempted) return result;
 		// An accepted CLM edit is a successful automatic maintenance; it ends a failure streak.
-		if (result.accepted) this._thresholdCompactionFailures = 0;
+		if (result.accepted) this._clearThresholdCompactionFailures();
 		if (result.outcome) this._emit({ type: "live_context", outcome: result.outcome });
 		this._emit({ type: "auto_clm_end", result });
 		if (result.fallback && !signal?.aborted && !interrupted()) {
@@ -1220,7 +1428,7 @@ export class AgentSession {
 	}
 
 	private async _handleLiveContextCommand(name: string, args: string): Promise<boolean> {
-		if (name !== "clm" && name !== "clm-compact") return false;
+		if (!LIVE_CONTEXT_COMMAND_NAMES.has(name)) return false;
 		const ctx = this._extensionRunner.createCommandContext();
 		const action = name === "clm-compact" ? "compact" : args.trim() || "status";
 		if ((action === "on" || action === "off" || action === "reset" || action === "compact") && !this.isIdle) {
@@ -1327,16 +1535,25 @@ export class AgentSession {
 		});
 	}
 
-	private _recordCompactionFailure(error: unknown, reason: "manual" | "threshold" | "overflow"): string {
+	private _recordCompactionFailure(
+		error: unknown,
+		reason: "manual" | "threshold" | "overflow",
+		context?: { model?: Model<any>; fingerprint?: string },
+	): string {
 		const settings = this.settingsManager.getCompactionSettings();
 		const retry = this.settingsManager.getRetrySettings();
 		const message = redactSecretString(error instanceof Error ? error.message : String(error));
-		const diagnostics = error instanceof SummaryFailure ? error.diagnostics : undefined;
-		const model = this.model;
-		const configuration = `Compaction settings: reserveTokens=${settings.reserveTokens}, keepRecentTokens=${settings.keepRecentTokens}; ${formatRetryPolicy(retry)}; configurationSource=unknown.`;
+		const rawDiagnostics = error instanceof SummaryFailure ? error.diagnostics : undefined;
+		const diagnostics =
+			rawDiagnostics && context?.fingerprint && !rawDiagnostics.fingerprint
+				? { ...rawDiagnostics, fingerprint: context.fingerprint }
+				: rawDiagnostics;
+		const model = context?.model ?? this.model;
+		const effectiveKeepRecentTokens = this._resolveEffectiveKeepRecentTokens(model, settings.keepRecentTokens);
+		const configuration = `Compaction settings: reserveTokens=${settings.reserveTokens}, keepRecentTokens=${effectiveKeepRecentTokens}, thinkingLevel=${settings.thinkingLevel}, summaryTargetTokens=${settings.summaryTargetTokens}; ${formatRetryPolicy(retry)}; configurationSource=unknown.`;
 		const request = diagnostics
 			? formatSummaryDiagnostics(diagnostics)
-			: `Selected model (request not observed): provider=${model?.provider ?? "unknown"}, model=${model?.id ?? "unknown"}, contextWindow=${model?.contextWindow ?? "unknown"}, model.maxTokens=${model?.maxTokens ?? "unknown"}.`;
+			: `Selected model (request not observed): provider=${model?.provider ?? "unknown"}, model=${model?.id ?? "unknown"}, contextWindow=${model?.contextWindow ?? "unknown"}, model.maxTokens=${model?.maxTokens ?? "unknown"}${context?.fingerprint ? `, fingerprint=${context.fingerprint}` : ""}.`;
 		let result = redactSecretString(`${message}\n${request}\n${configuration}`);
 		try {
 			this.sessionManager.appendCustomEntry("step-compaction-failure", {
@@ -1344,7 +1561,13 @@ export class AgentSession {
 				reason,
 				errorMessage: message,
 				diagnostics,
-				settings: { reserveTokens: settings.reserveTokens, keepRecentTokens: settings.keepRecentTokens },
+				...(context?.fingerprint ? { fingerprint: context.fingerprint } : {}),
+				settings: {
+					reserveTokens: settings.reserveTokens,
+					keepRecentTokens: effectiveKeepRecentTokens,
+					thinkingLevel: settings.thinkingLevel,
+					summaryTargetTokens: settings.summaryTargetTokens,
+				},
 				retry: { enabled: retry.enabled, maxRetries: retry.maxRetries, baseDelayMs: retry.baseDelayMs },
 				configurationSource: "unknown",
 			});
@@ -1379,12 +1602,14 @@ export class AgentSession {
 		resolve();
 	}
 
-	private async _emitAgentSettled(): Promise<void> {
+	private async _emitAgentSettled(aborted = false): Promise<void> {
 		this._isAgentRunActive = false;
 		// Capture and clear before notifying: a listener may start the next run, and
 		// that run must not inherit this one's failure.
 		const failure = this._runFailure;
 		this._runFailure = undefined;
+		// Close the turn before listeners run: one of them may start the next turn.
+		this._trace.onRunSettled(failure !== undefined, aborted);
 		try {
 			await this._extensionRunner.emit(failure ? { type: "agent_settled", failure } : { type: "agent_settled" });
 			this._emit(failure ? { type: "agent_settled", failure } : { type: "agent_settled" });
@@ -1409,11 +1634,20 @@ export class AgentSession {
 	private _lastAutoCompactionFailure: string | undefined = undefined;
 	/** Session entry the last assistant message was persisted as, for pairing a recovery. */
 	private _lastAssistantEntryId: string | undefined = undefined;
+	/** What the session writes about how it ran (tool calls, turns, thinking, requests); see `execution-trace.ts`. */
+	private readonly _trace: SessionExecutionTrace;
+	/** Queue reports from this session's model-fetch wrappers; disconnected on dispose. */
+	private readonly _modelQueue: ModelQueueChannel | undefined;
+	private readonly _requestTeardowns: RequestTeardowns | undefined;
 	/** Recovery prompt selected at the end of a turn and waiting for its continuation to start. */
 	private _pendingIncompleteTurnRecovery: CustomMessage | undefined = undefined;
 
 	/** Internal handler for agent events - shared by subscribe and reconnect */
 	private _handleAgentEvent = async (event: AgentEvent, signal?: AbortSignal): Promise<void> => {
+		// Record tool timing before anything else awaits: the entries carry the loop's
+		// own timestamps, and writing the end first keeps it ahead of the result message.
+		this._trace.onAgentEvent(event, signal?.aborted === true);
+
 		// When a user message starts, check if it's from either queue and remove it BEFORE emitting
 		// This ensures the UI sees the updated queue state
 		if (event.type === "message_start" && event.message.role === "user") {
@@ -1427,6 +1661,7 @@ export class AgentSession {
 			if (messageText) {
 				// Check steering queue first
 				const steeringIndex = this._steeringMessages.indexOf(messageText);
+				this._trace.onUserMessageStart(steeringIndex !== -1);
 				if (steeringIndex !== -1) {
 					this._steeringMessages.splice(steeringIndex, 1);
 					this._emitQueueUpdate();
@@ -1457,12 +1692,13 @@ export class AgentSession {
 			// Check if this is a custom message from extensions
 			if (event.message.role === "custom") {
 				// Persist as CustomMessageEntry
-				this.sessionManager.appendCustomMessageEntry(
+				const entryId = this.sessionManager.appendCustomMessageEntry(
 					event.message.customType,
 					event.message.content,
 					event.message.display,
 					event.message.details,
 				);
+				this._trace.onCustomMessagePersisted(entryId, event.message.customType, this._isAgentRunActive);
 			} else if (
 				event.message.role === "user" ||
 				event.message.role === "assistant" ||
@@ -1470,11 +1706,15 @@ export class AgentSession {
 			) {
 				// Regular LLM message - persist as SessionMessageEntry
 				const entryId = this.sessionManager.appendMessage(event.message);
+				if (event.message.role === "user") {
+					this._trace.onUserMessagePersisted(entryId, contentText(event.message.content, ""), AUTO_RESUME_PROMPT);
+				}
 				// The entry id lets a later recovery message name the turn it answers.
-				if (event.message.role === "assistant") this._lastAssistantEntryId = entryId;
-				if (event.message.role === "assistant" && this._extensionRunner?.hasHandlers("usage_recorded")) {
-					const provenance = readRequestUsage(event.message);
-					if (provenance) await this._extensionRunner.emit({ type: "usage_recorded", entryId, provenance });
+				if (event.message.role === "assistant") {
+					this._lastAssistantEntryId = entryId;
+					const provenance = this._trace.onReplyPersisted(event.message as AssistantMessage, entryId);
+					if (provenance && this._extensionRunner?.hasHandlers("usage_recorded"))
+						await this._extensionRunner.emit({ type: "usage_recorded", entryId, provenance });
 				}
 			}
 			// Other message types (bashExecution, compactionSummary, branchSummary) are persisted elsewhere
@@ -1514,7 +1754,7 @@ export class AgentSession {
 				this.agent.state.messages,
 				signal ?? this._agentRunAbortController?.signal,
 			);
-			if (outcome?.accepted) this._thresholdCompactionFailures = 0;
+			if (outcome?.accepted) this._clearThresholdCompactionFailures();
 			if (outcome) this._emit({ type: "live_context", outcome });
 		}
 	};
@@ -1530,9 +1770,24 @@ export class AgentSession {
 	 */
 	private _classifyAssistantTurn(message: AssistantMessage): void {
 		const reason = classifyIncompleteAssistantTurn(message);
+		// A turn that hit the output limit with nothing actionable is terminal: no
+		// recovery prompt can help, and replaying it would resend whatever filled
+		// the budget. Classify it so the persisted message says what happened.
+		const truncated = reason === undefined && isTruncatedWithoutOutput(message);
 		// Always describe the message that is persisted, even when this host owns
 		// completion: `incomplete` is a property of the turn, not of our policy.
-		message.incomplete = reason;
+		message.incomplete = reason ?? (truncated ? "truncated_without_output" : undefined);
+		if (truncated) {
+			recordIncompleteTurn(message, "truncated_without_output", {
+				streak: this._incompleteTurnStreak + 1,
+				maxAttempts: INCOMPLETE_TURN_RECOVERY_ATTEMPTS,
+			});
+			this._recordIncompleteRunFailure(
+				"truncated_without_output",
+				`${INCOMPLETE_TURN_MESSAGES.truncated_without_output} Raise the model's max output, or ask for the work in smaller pieces.`,
+			);
+			return;
+		}
 		if (!reason) {
 			// Only real progress refills the budget and resolves the run. An error, an
 			// abort, or a truncated turn also fails to classify as incomplete, but
@@ -1737,12 +1992,15 @@ export class AgentSession {
 			};
 			await this._extensionRunner.emit(extensionEvent);
 		} else if (event.type === "tool_execution_end") {
+			const started = this._trace.takeEndingToolStart(event.toolCallId);
 			const extensionEvent: ToolExecutionEndEvent = {
 				type: "tool_execution_end",
 				toolCallId: event.toolCallId,
 				toolName: event.toolName,
 				result: event.result,
 				isError: event.isError,
+				...(event.executed === undefined ? {} : { executed: event.executed }),
+				...(started ?? {}),
 			};
 			await this._extensionRunner.emit(extensionEvent);
 		}
@@ -1774,6 +2032,16 @@ export class AgentSession {
 	}
 
 	/**
+	 * Wait, at most `limitMs`, for the work this session's model requests still
+	 * owe after `dispose()` stopped them (for example releasing a server-side
+	 * reservation). Returns at once when there is none. Owners that dispose a
+	 * session (runtime dispose and replacement) await it before going on.
+	 */
+	async settleRequestTeardowns(limitMs?: number): Promise<void> {
+		await this._requestTeardowns?.settle(limitMs);
+	}
+
+	/**
 	 * Remove all listeners and disconnect from agent.
 	 * Call this when completely done with the session.
 	 */
@@ -1781,6 +2049,7 @@ export class AgentSession {
 		// The filter is this session's, not the agent's: a caller that keeps the
 		// agent must not inherit a rule about a decision nobody owns any more.
 		this.agent.setQueueDeliveryFilter(undefined);
+		this._modelQueue?.connect(undefined);
 		try {
 			this.abortRetry();
 			this.abortCompaction();
@@ -1796,6 +2065,12 @@ export class AgentSession {
 		);
 		this._liveContext?.dispose();
 		this._disconnectFromAgent();
+		// Calls still running were aborted above and their end events will not reach
+		// this session any more; close them in the trace now. A caller that keeps the
+		// agent must not keep writing this session's trace either.
+		if (this.agent.onToolExecutionStarted === this._trace.onToolStarted)
+			this.agent.onToolExecutionStarted = undefined;
+		this._trace.dispose();
 		this._eventListeners = [];
 		this._automaticTurnGuards.clear();
 		this._failingTurnGuards.clear();
@@ -2086,6 +2361,10 @@ export class AgentSession {
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedContextFiles = this._resourceLoader.getAgentsFiles().agentsFiles;
 
+		const includeDate = !(
+			this.sessionManager.getHeader()?.dateContext === "runtime" &&
+			this._systemPromptProduct?.runtimeDateContext === true
+		);
 		this._baseSystemPromptOptions = {
 			product: this._systemPromptProduct,
 			cwd: this._cwd,
@@ -2093,6 +2372,8 @@ export class AgentSession {
 			contextFiles: loadedContextFiles,
 			customPrompt: loaderSystemPrompt,
 			appendSystemPrompt,
+			includeDate,
+			promptDate: includeDate ? this.sessionManager.getSystemPromptDate() : undefined,
 			selectedTools: validToolNames,
 			toolSnippets,
 			promptGuidelines,
@@ -2204,7 +2485,7 @@ export class AgentSession {
 			this._flushPendingBashMessages();
 			this._flushPendingCustomMessages();
 			this._agentRunAbortController = undefined;
-			await this._emitAgentSettled();
+			await this._emitAgentSettled(runAbortController.signal.aborted);
 			// _retryAttempt is per-run state. The three normal exits already zero it
 			// (successful response, retries exhausted, backoff cancelled), but an
 			// exception escaping agent.continue() on a retry continuation bypasses
@@ -2344,6 +2625,44 @@ export class AgentSession {
 	}
 
 	/**
+	 * Whether `text` is a line the kernel runs on the spot instead of handing to
+	 * the model: a live-context command (`/clm`) or a registered extension command
+	 * (`/goal`, `/btw`, a plugin's own). Prompt templates and `/skill:` lines are
+	 * not — they expand into a message.
+	 *
+	 * A host that keeps its own queue asks this before queueing, because a command
+	 * must never wait there: `prompt()` dispatches it immediately, and `steer()` /
+	 * `followUp()` refuse it outright.
+	 */
+	isCommandInput(text: string): boolean {
+		const name = slashCommandNameOf(text);
+		return name !== undefined && this._isCommandName(name);
+	}
+
+	/** Whether a command is registered under `name`, in the order `prompt()` dispatches. */
+	private _isCommandName(name: string): boolean {
+		return LIVE_CONTEXT_COMMAND_NAMES.has(name) || this._extensionRunner.getCommand(name) !== undefined;
+	}
+
+	/**
+	 * Submit input the user just produced, from any host surface.
+	 *
+	 * This is the entry that cannot get the order wrong, and the one a host should
+	 * call: `prompt()` dispatches a command before it looks at the run, so a
+	 * command runs here immediately whether or not one is in flight. Everything
+	 * else starts a turn when idle and joins the running one otherwise, as
+	 * `duringRun` asks — decided here, from the state at the call, so a run that
+	 * starts in between cannot turn the input into a rejected prompt.
+	 *
+	 * `steer()` and `followUp()` remain for a host that has already decided; they
+	 * throw for commands, which is the mistake this method exists to prevent.
+	 */
+	async submit(text: string, options?: SubmitOptions): Promise<void> {
+		const { duringRun, ...rest } = options ?? {};
+		return this.prompt(text, { ...rest, streamingBehavior: duringRun ?? "steer" });
+	}
+
+	/**
 	 * Send a prompt to the agent.
 	 * - Handles extension commands (registered via pi.registerCommand) immediately, even during streaming
 	 * - Expands file-based prompt templates by default
@@ -2402,8 +2721,13 @@ export class AgentSession {
 
 			// Expand skill commands (/skill:name args) and prompt templates (/template args)
 			let expandedText = currentText;
+			let skills: SkillInvocation[] | undefined;
 			if (expandPromptTemplates) {
-				expandedText = this._expandSkillCommand(expandedText);
+				const expanded = this._expandSkillCommands(expandedText);
+				expandedText = expanded.text;
+				skills = expanded.skills;
+				// A template only matches text that leads with its command; expanded
+				// instructions lead instead, so the recorded spans stay valid.
 				expandedText = expandPromptTemplate(expandedText, [...this.promptTemplates]);
 			}
 
@@ -2415,9 +2739,9 @@ export class AgentSession {
 					);
 				}
 				if (options.streamingBehavior === "followUp") {
-					await this._queueFollowUp(expandedText, currentImages, options?.source);
+					await this._queueFollowUp(expandedText, currentImages, options?.source, skills);
 				} else {
-					await this._queueSteer(expandedText, currentImages, options?.source);
+					await this._queueSteer(expandedText, currentImages, options?.source, skills);
 				}
 				preflightResult?.(true);
 				return;
@@ -2427,7 +2751,7 @@ export class AgentSession {
 			// answered; the message waits for the turn that answers it. A user's own
 			// message always runs, because that is how the decision gets answered.
 			if (options?.source === "extension" && this.hasPendingUserDecision) {
-				await this._queueFollowUp(expandedText, currentImages, options.source);
+				await this._queueFollowUp(expandedText, currentImages, options.source, skills);
 				preflightResult?.(true);
 				return;
 			}
@@ -2481,6 +2805,7 @@ export class AgentSession {
 			const userMessage: AgentMessage = {
 				role: "user",
 				content: userContent,
+				...(skills?.length ? { skills } : {}),
 				timestamp: Date.now(),
 			};
 			// A prompt a person typed is theirs, whatever delivered it. Recorded by
@@ -2547,8 +2872,8 @@ export class AgentSession {
 		source: InputSource = "interactive",
 	): Promise<boolean> {
 		// Parse command name and args
+		const commandName = slashCommandNameOf(text) ?? "";
 		const spaceIndex = text.indexOf(" ");
-		const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
 		const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1);
 
 		if (await this._handleLiveContextCommand(commandName, args)) {
@@ -2601,75 +2926,128 @@ export class AgentSession {
 	}
 
 	/**
-	 * Expand skill commands (/skill:name args) to their full content.
-	 * Returns the expanded text, or the original text if not a skill command or skill not found.
-	 * Emits errors via extension runner if file read fails.
+	 * Read the instruction bodies of `names` from the skills this session loaded.
+	 *
+	 * A name that no longer resolves is skipped rather than raised: the catalog in
+	 * the system prompt still lists what exists, and a run must not fail because a
+	 * skill file was removed between discovery and use. A read failure is reported
+	 * through the extension error channel, as the single-command expander always did.
 	 */
-	private _expandSkillCommand(text: string): string {
-		if (!text.startsWith("/skill:")) return text;
-
-		const spaceIndex = text.search(/\s/u);
-		const skillName = spaceIndex === -1 ? text.slice(7) : text.slice(7, spaceIndex);
-		const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1).trim();
-
-		const skill = this.resourceLoader.getSkills().skills.find((s) => s.name === skillName);
-		if (!skill) return text; // Unknown skill, pass through
-
-		try {
-			const content = readFileSync(skill.filePath, "utf-8");
-			const body = stripFrontmatter(content).trim();
-			const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
-			return args ? `${skillBlock}\n\n${args}` : skillBlock;
-		} catch (err) {
-			// Emit error like extension commands do
-			this._extensionRunner.emitError({
-				extensionPath: skill.filePath,
-				event: "skill_expansion",
-				error: err instanceof Error ? err.message : String(err),
-			});
-			return text; // Return original on error
+	private _readSkillEntries(names: readonly string[]): SkillInstructionsInput[] {
+		const available = this.resourceLoader.getSkills().skills;
+		const entries: SkillInstructionsInput[] = [];
+		for (const name of names) {
+			const skill = available.find((candidate) => candidate.name === name);
+			if (!skill) continue;
+			try {
+				const content = readFileSync(skill.filePath, "utf-8");
+				entries.push({
+					name: skill.name,
+					location: skill.filePath,
+					baseDir: skill.baseDir,
+					body: stripFrontmatter(content).trim(),
+				});
+			} catch (err) {
+				// Emit error like extension commands do
+				this._extensionRunner.emitError({
+					extensionPath: skill.filePath,
+					event: "skill_expansion",
+					error: err instanceof Error ? err.message : String(err),
+				});
+			}
 		}
+		return entries;
+	}
+
+	/**
+	 * Put the instructions of `names` in front of a message the host assembled.
+	 *
+	 * A goal continuation and a scheduled execution are not text a person typed:
+	 * their prompt and objective are already in the message. The instructions ride
+	 * in front of it as encoded blocks, which is what keeps them readable after
+	 * compaction and what a later turn reads instead of loading the skill again.
+	 */
+	private _withLeadingSkills(
+		content: string | (TextContent | ImageContent)[],
+		names: readonly string[],
+	): string | (TextContent | ImageContent)[] {
+		const entries = this._readSkillEntries(names);
+		if (entries.length === 0) return content;
+		const blocks = renderLeadingSkillBlocks(entries);
+		if (typeof content === "string") return `${blocks}\n\n${content}`;
+		// One text block carries both, so a reader that joins text parts still sees
+		// the blank line the block separator needs.
+		const text = content
+			.filter((part): part is TextContent => part.type === "text")
+			.map((part) => part.text)
+			.join("\n");
+		const images = content.filter((part): part is ImageContent => part.type === "image");
+		const merged = text ? `${blocks}\n\n${text}` : blocks;
+		return images.length > 0 ? [{ type: "text", text: merged }, ...images] : merged;
+	}
+
+	/**
+	 * Expand the skill commands that lead a prompt.
+	 *
+	 * Every `/skill:<name>` before the first other word loads its instructions,
+	 * in the order the user named them, up to {@link MAX_SKILL_COMMANDS}. Repeats
+	 * load once and anything past the cap stays in the request as text, so no
+	 * word the user typed disappears and the model can still read a skill the
+	 * prompt names but this message did not expand.
+	 *
+	 * The expansion is the recorded message: the returned text is what the model
+	 * reads from now on, and `skills` records where each body sits inside it.
+	 * Nothing re-runs this for a recorded message, so earlier turns keep the
+	 * bytes they were sent with.
+	 */
+	private _expandSkillCommands(text: string): { text: string; skills?: SkillInvocation[] } {
+		const commands = takeLeadingSkillCommands(text);
+		if (commands.names.length === 0) return { text };
+
+		const entries = this._readSkillEntries(commands.names);
+		if (entries.length === 0) return { text };
+
+		const unread = commands.names.filter((name) => !entries.some((entry) => entry.name === name));
+		const request = [unread.map((name) => `/skill:${name}`).join(" "), commands.rest].filter(Boolean).join(" ");
+		const rendered = renderSkillInstructions(entries, request);
+		return { text: rendered.text, skills: rendered.skills };
 	}
 
 	/**
 	 * Queue a steering message while the agent is running.
 	 * Delivered after the current assistant turn finishes executing its tool calls,
 	 * before the next LLM call.
-	 * Expands skill commands and prompt templates. Errors on extension commands.
+	 * Expands skill commands and prompt templates. Refuses commands.
 	 * @param images Optional image attachments to include with the message
-	 * @throws Error if text is an extension command
+	 * @throws Error if text is a command
 	 */
 	async steer(text: string, images?: ImageContent[]): Promise<void> {
-		// Check for extension commands (cannot be queued)
-		if (text.startsWith("/")) {
-			this._throwIfExtensionCommand(text);
-		}
+		// A command is not a message: it runs on the spot, so it cannot be queued.
+		this._throwIfCommand(text);
 
 		// Expand skill commands and prompt templates
-		let expandedText = this._expandSkillCommand(text);
-		expandedText = expandPromptTemplate(expandedText, [...this.promptTemplates]);
+		const expanded = this._expandSkillCommands(text);
+		const expandedText = expandPromptTemplate(expanded.text, [...this.promptTemplates]);
 
-		await this._queueSteer(expandedText, images);
+		await this._queueSteer(expandedText, images, undefined, expanded.skills);
 	}
 
 	/**
 	 * Queue a follow-up message to be processed after the agent finishes.
 	 * Delivered only when agent has no more tool calls or steering messages.
-	 * Expands skill commands and prompt templates. Errors on extension commands.
+	 * Expands skill commands and prompt templates. Refuses commands.
 	 * @param images Optional image attachments to include with the message
-	 * @throws Error if text is an extension command
+	 * @throws Error if text is a command
 	 */
 	async followUp(text: string, images?: ImageContent[]): Promise<void> {
-		// Check for extension commands (cannot be queued)
-		if (text.startsWith("/")) {
-			this._throwIfExtensionCommand(text);
-		}
+		// A command is not a message: it runs on the spot, so it cannot be queued.
+		this._throwIfCommand(text);
 
 		// Expand skill commands and prompt templates
-		let expandedText = this._expandSkillCommand(text);
-		expandedText = expandPromptTemplate(expandedText, [...this.promptTemplates]);
+		const expanded = this._expandSkillCommands(text);
+		const expandedText = expandPromptTemplate(expanded.text, [...this.promptTemplates]);
 
-		await this._queueFollowUp(expandedText, images);
+		await this._queueFollowUp(expandedText, images, undefined, expanded.skills);
 	}
 
 	/**
@@ -2688,14 +3066,24 @@ export class AgentSession {
 	private _queueDeliveryAllowed = (message: AgentMessage): boolean =>
 		!this.hasPendingUserDecision || this._queuedFromUser.has(message);
 
-	private async _queueSteer(text: string, images?: ImageContent[], source?: InputSource): Promise<void> {
+	private async _queueSteer(
+		text: string,
+		images?: ImageContent[],
+		source?: InputSource,
+		skills?: SkillInvocation[],
+	): Promise<void> {
 		this._steeringMessages.push(text);
 		this._emitQueueUpdate();
 		const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
 		if (images) {
 			content.push(...images);
 		}
-		const message: AgentMessage = { role: "user", content, timestamp: Date.now() };
+		const message: AgentMessage = {
+			role: "user",
+			content,
+			...(skills?.length ? { skills } : {}),
+			timestamp: Date.now(),
+		};
 		if (source !== "extension") this._queuedFromUser.add(message);
 		this.agent.steer(message);
 	}
@@ -2703,31 +3091,41 @@ export class AgentSession {
 	/**
 	 * Internal: Queue a follow-up message (already expanded, no extension command check).
 	 */
-	private async _queueFollowUp(text: string, images?: ImageContent[], source?: InputSource): Promise<void> {
+	private async _queueFollowUp(
+		text: string,
+		images?: ImageContent[],
+		source?: InputSource,
+		skills?: SkillInvocation[],
+	): Promise<void> {
 		this._followUpMessages.push(text);
 		this._emitQueueUpdate();
 		const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
 		if (images) {
 			content.push(...images);
 		}
-		const message: AgentMessage = { role: "user", content, timestamp: Date.now() };
+		const message: AgentMessage = {
+			role: "user",
+			content,
+			...(skills?.length ? { skills } : {}),
+			timestamp: Date.now(),
+		};
 		if (source !== "extension") this._queuedFromUser.add(message);
 		this.agent.followUp(message);
 	}
 
 	/**
-	 * Throw an error if the text is an extension command.
+	 * Throw an error if `text` is a command the kernel runs immediately.
+	 *
+	 * A command is not a message: it would be dispatched by `prompt()` (or
+	 * `submit()`) whether or not a run is going, and running it as a queued user
+	 * turn would either be refused or send the literal line to the model.
 	 */
-	private _throwIfExtensionCommand(text: string): void {
-		const spaceIndex = text.indexOf(" ");
-		const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
-		const command = this._extensionRunner.getCommand(commandName);
-
-		if (command) {
-			throw new Error(
-				`Extension command "/${commandName}" cannot be queued. Use prompt() or execute the command when not streaming.`,
-			);
-		}
+	private _throwIfCommand(text: string): void {
+		const commandName = slashCommandNameOf(text);
+		if (commandName === undefined || !this._isCommandName(commandName)) return;
+		throw new Error(
+			`Command "/${commandName}" cannot be queued as a message. Use prompt() or submit() to run it, during or between runs.`,
+		);
 	}
 
 	/**
@@ -2745,13 +3143,20 @@ export class AgentSession {
 	 */
 	async sendCustomMessage<T = unknown>(
 		message: Pick<CustomMessage<T>, "customType" | "content" | "display" | "details">,
-		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
+		options?: {
+			triggerTurn?: boolean;
+			deliverAs?: "steer" | "followUp" | "nextTurn";
+			/** Skills whose instructions lead this message. See {@link _withLeadingSkills}. */
+			expandSkills?: readonly string[];
+		},
 	): Promise<void> {
 		const appMessage = {
 			role: "custom" as const,
 			customType: message.customType,
 			// Untyped extensions can pass null/missing content; normalize at ingestion.
-			content: message.content ?? [],
+			content: options?.expandSkills?.length
+				? this._withLeadingSkills(message.content ?? [], options.expandSkills)
+				: (message.content ?? []),
 			display: message.display,
 			details: message.details,
 			timestamp: Date.now(),
@@ -2937,8 +3342,6 @@ export class AgentSession {
 		source: "set" | "cycle" | "restore",
 	): Promise<void> {
 		if (modelsAreEqual(previousModel, nextModel)) return;
-		// A different model has its own window and summarizer behavior; give automatic compaction a fresh start.
-		this._thresholdCompactionFailures = 0;
 		await this._extensionRunner.emit({
 			type: "model_select",
 			model: nextModel,
@@ -3204,20 +3607,32 @@ export class AgentSession {
 		signal: AbortSignal,
 		env: Record<string, string> | undefined,
 		reason: "manual" | "threshold" | "overflow",
+		thinkingLevelOverride?: ThinkingLevel,
 	): Promise<CompactionResult> {
-		return compact(
-			preparation,
-			requestModel,
-			apiKey,
-			headers,
-			customInstructions,
-			signal,
-			this.thinkingLevel,
-			this.agent.streamFunction,
-			env,
-			this.settingsManager.getRetrySettings(),
-			this._summarizationRetryCallbacks({ source: "compaction", reason }),
-			undefined, // sessionId
+		// Reasoning shares the output cap with the summary body, so the session level
+		// is capped by `compaction.thinkingLevel` instead of being inherited as-is.
+		const thinkingLevel =
+			thinkingLevelOverride ??
+			resolveCompactionThinkingLevel(
+				requestModel,
+				this.thinkingLevel,
+				this.settingsManager.getCompactionThinkingLevel(),
+			);
+		return this._trace.withSummaryPurpose("compaction", () =>
+			compact(
+				preparation,
+				requestModel,
+				apiKey,
+				headers,
+				customInstructions,
+				signal,
+				thinkingLevel,
+				this.agent.streamFunction,
+				env,
+				this.settingsManager.getRetrySettings(),
+				this._summarizationRetryCallbacks({ source: "compaction", reason }),
+				undefined, // sessionId
+			),
 		);
 	}
 
@@ -3241,21 +3656,33 @@ export class AgentSession {
 		this._compactionAbortController = new AbortController();
 		this._emit({ type: "compaction_start", reason: "manual" });
 		let fromExtension = false;
+		let attemptModel: Model<any> | undefined;
 
 		try {
 			if (!this.model) {
 				throw new Error(formatNoModelSelectedMessage());
 			}
+			attemptModel = this.model;
 
 			const { model: requestModel, apiKey, headers, env } = await this._getSummarizationRequestAuth(this.model);
+			attemptModel = requestModel;
 
 			const pathEntries = this.sessionManager.getBranch();
-			const settings = this.settingsManager.getCompactionSettings();
+			const rawSettings = this.settingsManager.getCompactionSettings();
+			const settings = {
+				...rawSettings,
+				keepRecentTokens: this._resolveEffectiveKeepRecentTokens(requestModel, rawSettings.keepRecentTokens),
+			};
 
-			let preparation = prepareCompaction(pathEntries, settings, {
-				cwd: this._cwd,
-				skills: this._resourceLoader.getSkills().skills,
-			});
+			let preparation = prepareCompaction(
+				pathEntries,
+				settings,
+				{
+					cwd: this._cwd,
+					skills: this._resourceLoader.getSkills().skills,
+				},
+				{ contextWindow: requestModel.contextWindow },
+			);
 			const liveCompaction =
 				preparation && this._getLiveContext()?.prepareCompaction(preparation, this.agent.state.messages);
 			if (liveCompaction) preparation = liveCompaction.preparation;
@@ -3331,8 +3758,16 @@ export class AgentSession {
 				details = { ...(details && typeof details === "object" ? details : {}), liveContext: liveCompaction.tail };
 			}
 			this._liveContext?.invalidate();
-			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
-			this._thresholdCompactionFailures = 0;
+			const compactionEntryId = this.sessionManager.appendCompaction(
+				summary,
+				firstKeptEntryId,
+				tokensBefore,
+				details,
+				fromExtension,
+				usage,
+			);
+			this._trace.recordSummary("compaction", compactionEntryId);
+			this._clearThresholdCompactionFailures();
 			const newEntries = this.sessionManager.getEntries();
 			const sessionContext = this.sessionManager.buildSessionContext();
 			this.agent.state.messages = sessionContext.messages;
@@ -3376,7 +3811,7 @@ export class AgentSession {
 			const aborted = message === "Compaction cancelled" || (error instanceof Error && error.name === "AbortError");
 			const errorMessage = aborted
 				? undefined
-				: `Compaction failed: ${this._recordCompactionFailure(error, "manual")}`;
+				: `Compaction failed: ${this._recordCompactionFailure(error, "manual", { model: attemptModel })}`;
 			this._compactionAbortController = undefined;
 			this._emit({
 				type: "compaction_end",
@@ -3417,6 +3852,28 @@ export class AgentSession {
 	}
 
 	/**
+	 * Prompt size of the request that was just rejected, for classifying an unnamed
+	 * provider rejection. Uses the same estimate as the threshold check, so a request
+	 * that fit is never retried as an overflow by mistake.
+	 */
+	private _overflowSizeEvidence(): { inputTokens: number; maxTokens: number } | undefined {
+		const model = this.model;
+		if (!model || model.contextWindow <= 0) return undefined;
+		try {
+			return {
+				inputTokens: this._workingContextTokens({
+					systemPrompt: this.systemPrompt,
+					messages: this.agent.state.messages,
+					tools: this.agent.state.tools,
+				}),
+				maxTokens: model.maxTokens ?? 0,
+			};
+		} catch {
+			return undefined;
+		}
+	}
+
+	/**
 	 * Classify a response as a context overflow or a recoverable truncated response.
 	 */
 	private _getOverflowKind(assistantMessage: AssistantMessage): "context" | "length" | undefined {
@@ -3431,7 +3888,14 @@ export class AgentSession {
 			return undefined;
 		}
 		if (!sameModel) return undefined;
-		if (isContextOverflow(silentOverflowCandidate(assistantMessage), contextWindow)) return "context";
+		const candidate = silentOverflowCandidate(assistantMessage);
+		// The size measurement is deferred: ordinary errors never pay for it, and the
+		// "stop after three measurement faults" contract still holds.
+		if (
+			isContextOverflow(candidate, contextWindow) ||
+			isUnnamedOverflowRejection(candidate, contextWindow, () => this._overflowSizeEvidence())
+		)
+			return "context";
 		if (isRecoverableLength(assistantMessage, this.model?.maxTokens ?? 0)) return "length";
 		return undefined;
 	}
@@ -3525,6 +3989,8 @@ export class AgentSession {
 			// Case 1: remove the failed or truncated message from agent state, compact, and
 			// retry once. The message remains in session history but is excluded from retry context.
 			this._overflowRecoveryAttempted = true;
+			// The request sent after compaction repeats the one that overflowed.
+			this._trace.onRetryScheduled();
 			const messages = this.agent.state.messages;
 			if (messages.length > 0 && messages[messages.length - 1].role === "assistant") {
 				this.agent.state.messages = messages.slice(0, -1);
@@ -3601,6 +4067,8 @@ export class AgentSession {
 		let started = false;
 		let committed = false;
 		let fromExtension = false;
+		let attemptModel: Model<any> | undefined;
+		let attemptFingerprint: string | undefined;
 
 		try {
 			if (!this.model) {
@@ -3608,16 +4076,45 @@ export class AgentSession {
 				return false;
 			}
 
-			const { model: requestModel, apiKey, headers, env } = await this._getSummarizationRequestAuth(this.model);
+			// Snapshot the model and thinking settings before awaiting auth or streaming so
+			// switching models/levels mid-compaction still attributes any failure to this attempt.
+			const selectedModel = this.model;
+			const attemptSessionThinkingLevel = this.thinkingLevel;
+			const compactionThinkingSetting = this.settingsManager.getCompactionThinkingLevel();
+			attemptModel = selectedModel;
+			const selectedThinking = resolveCompactionThinkingLevel(
+				selectedModel,
+				attemptSessionThinkingLevel,
+				compactionThinkingSetting,
+			);
+			attemptFingerprint = this._thresholdCompactionFingerprint(selectedModel, selectedThinking);
+
+			const { model: requestModel, apiKey, headers, env } = await this._getSummarizationRequestAuth(selectedModel);
+			attemptModel = requestModel;
+			const requestThinking = resolveCompactionThinkingLevel(
+				requestModel,
+				attemptSessionThinkingLevel,
+				compactionThinkingSetting,
+			);
+			attemptFingerprint = this._thresholdCompactionFingerprint(requestModel, requestThinking);
 
 			if (runSignal?.aborted) return false;
 
 			const pathEntries = this.sessionManager.getBranch();
+			const effectiveSettings = {
+				...settings,
+				keepRecentTokens: this._resolveEffectiveKeepRecentTokens(requestModel, settings.keepRecentTokens),
+			};
 
-			let preparation = prepareCompaction(pathEntries, settings, {
-				cwd: this._cwd,
-				skills: this._resourceLoader.getSkills().skills,
-			});
+			let preparation = prepareCompaction(
+				pathEntries,
+				effectiveSettings,
+				{
+					cwd: this._cwd,
+					skills: this._resourceLoader.getSkills().skills,
+				},
+				{ contextWindow: requestModel.contextWindow },
+			);
 			const liveCompaction =
 				preparation && this._getLiveContext()?.prepareCompaction(preparation, this.agent.state.messages);
 			if (liveCompaction) preparation = liveCompaction.preparation;
@@ -3697,6 +4194,7 @@ export class AgentSession {
 					this._autoCompactionAbortController.signal,
 					env,
 					reason,
+					requestThinking,
 				);
 				summary = compactResult.summary;
 				firstKeptEntryId = compactResult.firstKeptEntryId;
@@ -3726,9 +4224,17 @@ export class AgentSession {
 				details = { ...(details && typeof details === "object" ? details : {}), liveContext: liveCompaction.tail };
 			}
 			this._liveContext?.invalidate();
-			this.sessionManager.appendCompaction(summary, firstKeptEntryId, tokensBefore, details, fromExtension, usage);
+			const compactionEntryId = this.sessionManager.appendCompaction(
+				summary,
+				firstKeptEntryId,
+				tokensBefore,
+				details,
+				fromExtension,
+				usage,
+			);
+			this._trace.recordSummary("compaction", compactionEntryId);
 			committed = true;
-			this._thresholdCompactionFailures = 0;
+			this._clearThresholdCompactionFailures();
 			const newEntries = this.sessionManager.getEntries();
 			const sessionContext = this.sessionManager.buildSessionContext();
 			this.agent.state.messages = sessionContext.messages;
@@ -3779,7 +4285,12 @@ export class AgentSession {
 		} catch (error) {
 			if (started) {
 				const aborted = this._autoCompactionAbortController?.signal.aborted ?? false;
-				const failureDetails = aborted ? undefined : this._recordCompactionFailure(error, reason);
+				const failureDetails = aborted
+					? undefined
+					: this._recordCompactionFailure(error, reason, {
+							model: attemptModel,
+							fingerprint: attemptFingerprint,
+						});
 				if (aborted) this._lastAutoCompactionFailure = "Automatic compaction was cancelled.";
 				let formattedErrorMessage = aborted
 					? undefined
@@ -3789,10 +4300,17 @@ export class AgentSession {
 				if (formattedErrorMessage) this._lastAutoCompactionFailure = formattedErrorMessage;
 				// A throw after the compaction was persisted (for example from a session_compact
 				// handler) is not a failed compaction, so it does not count toward the pause.
-				if (!aborted && !committed && reason === "threshold") {
-					this._thresholdCompactionFailures++;
-					if (this._thresholdCompactionPaused()) {
-						formattedErrorMessage += `\nAutomatic compaction is paused for this session after ${AUTO_COMPACTION_FAILURE_LIMIT} consecutive failures. Run /compact to retry; a successful compaction resumes it.`;
+				if (!aborted && !committed && reason === "threshold" && attemptFingerprint) {
+					// A summary the degradation ladder could not rescue is deterministic: the
+					// same request, model and cap fail again, so pause immediately instead of
+					// repeating it for the remaining transient-failure budget.
+					const deterministic = error instanceof SummaryFailure && isTruncatedSummaryFailure(error);
+					this._recordThresholdCompactionFailure(attemptFingerprint, deterministic);
+					if (this._thresholdCompactionPaused(attemptFingerprint)) {
+						const degradations = error instanceof SummaryFailure ? error.diagnostics.degradations : undefined;
+						formattedErrorMessage += deterministic
+							? formatDeterministicCompactionPauseMessage(degradations)
+							: `\nAutomatic compaction is paused for this session after ${AUTO_COMPACTION_FAILURE_LIMIT} consecutive failures. Run /compact to retry; a successful compaction resumes it.`;
 					}
 				}
 				this._emit({
@@ -3934,8 +4452,7 @@ export class AgentSession {
 		}
 
 		this.agent.state.model = refreshedModel;
-		// A changed window moves the trigger, like a model switch; give automatic compaction a fresh start.
-		if (refreshedModel.contextWindow !== currentModel.contextWindow) this._thresholdCompactionFailures = 0;
+		// A changed window moves the trigger; the failure fingerprint already covers it.
 	}
 
 	private _bindExtensionCore(runner: ExtensionRunner): void {
@@ -4321,6 +4838,8 @@ export class AgentSession {
 			? rateLimitDelay(attempt, message.retryAfterMs)
 			: settings.baseDelayMs * 2 ** (attempt - 1);
 		this._retryAbortController = new AbortController();
+		// The next reply request repeats the one that just failed.
+		this._trace.onRetryScheduled();
 
 		this._emit({
 			type: "auto_retry_start",
@@ -4345,6 +4864,7 @@ export class AgentSession {
 			const attempt = this._retryAttempt;
 			this._retryAttempt = 0;
 			this._rateLimitRetryAttempt = 0;
+			this._trace.onRetryCancelled();
 			this._emit({
 				type: "auto_retry_end",
 				success: false,
@@ -4619,19 +5139,26 @@ export class AgentSession {
 				const model = this.model!;
 				const { model: requestModel, apiKey, headers, env } = await this._getSummarizationRequestAuth(model);
 				const branchSummarySettings = this.settingsManager.getBranchSummarySettings();
-				const result = await generateBranchSummary(entriesToSummarize, {
-					model: requestModel,
-					apiKey,
-					headers,
-					env,
-					signal: this._branchSummaryAbortController.signal,
-					customInstructions,
-					replaceInstructions,
-					reserveTokens: branchSummarySettings.reserveTokens,
-					streamFn: this.agent.streamFunction,
-					retry: this.settingsManager.getRetrySettings(),
-					callbacks: this._summarizationRetryCallbacks({ source: "branchSummary" }),
-				});
+				const signal = this._branchSummaryAbortController.signal;
+				const result = await this._trace.withSummaryPurpose("branch_summary", () =>
+					generateBranchSummary(entriesToSummarize, {
+						model: requestModel,
+						apiKey,
+						headers,
+						env,
+						signal,
+						customInstructions,
+						replaceInstructions,
+						reserveTokens: branchSummarySettings.reserveTokens,
+						streamFn: this.agent.streamFunction,
+						retry: this.settingsManager.getRetrySettings(),
+						callbacks: this._summarizationRetryCallbacks({ source: "branchSummary" }),
+					}),
+				);
+				if (result.aborted || result.error) {
+					// No summary entry will name these requests; keep them on record anyway.
+					this._trace.recordSummary("branch_summary", undefined);
+				}
 				if (result.aborted) {
 					return { cancelled: true, aborted: true };
 				}
@@ -4680,6 +5207,7 @@ export class AgentSession {
 					summaryUsage,
 				);
 				summaryEntry = this.sessionManager.getEntry(summaryId) as BranchSummaryEntry;
+				this._trace.recordSummary("branch_summary", summaryId);
 
 				// Attach label to the summary entry
 				if (label) {

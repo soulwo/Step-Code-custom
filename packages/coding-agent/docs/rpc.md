@@ -79,7 +79,7 @@ The `images` field is optional. Each image uses `ImageContent` format: `{"type":
 
 #### steer
 
-Queue a steering message while the agent is running. It is delivered after the current assistant turn finishes executing its tool calls, before the next LLM call. Skill commands and prompt templates are expanded. Extension commands are not allowed (use `prompt` instead).
+Queue a steering message while the agent is running. It is delivered after the current assistant turn finishes executing its tool calls, before the next LLM call. Skill commands and prompt templates are expanded. Commands are refused, both registered extension commands and the session's own `/clm` family: they run on the spot, so send them with `prompt`.
 
 ```json
 {"type": "steer", "message": "Stop and do this instead"}
@@ -101,7 +101,7 @@ See [set_steering_mode](#set_steering_mode) for controlling how steering message
 
 #### follow_up
 
-Queue a follow-up message to be processed after the agent finishes. Delivered only when agent has no more tool calls or steering messages. Skill commands and prompt templates are expanded. Extension commands are not allowed (use `prompt` instead).
+Queue a follow-up message to be processed after the agent finishes. Delivered only when agent has no more tool calls or steering messages. Skill commands and prompt templates are expanded. Commands are refused, as for `steer`: use `prompt`.
 
 ```json
 {"type": "follow_up", "message": "After you're done, also do this"}
@@ -913,6 +913,7 @@ Events are streamed to stdout as JSON lines during agent operation. Events do no
 | `queue_update` | Pending steering/follow-up queue changed |
 | `compaction_start` | Compaction begins |
 | `compaction_end` | Compaction completes |
+| `model_queue` | **Opt-in frame** (`--include-live-events`): a model request waits in the model request queue (`queue.state`, `queue.position`) or is admitted and about to run (`queue.state: "ready"`), or left it (`queue: null`, with `closedReason` when the server closed its place); carries the call's `queueId`. Subagent parents start their children with this flag, so they receive it |
 | `auto_retry_start` | Auto-retry begins (after transient error) |
 | `auto_retry_end` | Auto-retry completes (success or final failure) |
 | `summarization_retry_scheduled` | Retry scheduled for a transient compaction or branch-summary summarization error |

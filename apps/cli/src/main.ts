@@ -16,6 +16,7 @@ import {
 	configureHttpDispatcher,
 	createStepCode,
 	createStepCodeProviderInlineExtension,
+	createStepModelQueueFactory,
 	createStepProviderConfig,
 	createStepSessionManagerFactory,
 	createStepSettingsManager,
@@ -34,6 +35,7 @@ import {
 	installProcessStderrDevLogCapture,
 	isStepConfigCommand,
 	isStepInteractiveLoginStartup,
+	isStepProvider,
 	isStepServicesDisabled,
 	loginMcpServer,
 	logoutMcpServer,
@@ -73,6 +75,7 @@ import {
 	type StepSettingsManager,
 	scanUsageOverview,
 	setStderrDevLogStorageRootDirectory,
+	stepModelQueueStatusText,
 	stopThemeWatcher,
 	syncStepLoginProfileEndpoint,
 	trackStepTelemetry,
@@ -272,7 +275,7 @@ async function runStepEntrypoint(): Promise<void> {
 		interactiveModeOptions: {
 			showChangelog: false,
 			tuiStyle: "step" as const,
-			defaultModelForProvider: (providerId) => (providerId === STEP_PROVIDER_ID ? STEP_DEFAULT_MODEL : undefined),
+			defaultModelForProvider: (providerId) => (isStepProvider(providerId) ? STEP_DEFAULT_MODEL : undefined),
 			allowedAuthProviders: [STEP_PROVIDER_ID],
 			stepLogin: (host) =>
 				runStepLogin({
@@ -322,12 +325,16 @@ async function runStepEntrypoint(): Promise<void> {
 			},
 		},
 		...(modelRequestObserver ? { modelRequestObserver } : {}),
+		// Every mode (interactive, print/json, rpc and the subagent children it
+		// starts) runs through here; whether a request waits is the server's decision.
+		modelFetch: createStepModelQueueFactory(),
 		systemPromptProduct: {
 			name: "StepCode",
 			role: "an interactive terminal coding agent developed by StepFun",
 			introduction:
 				"You are StepCode, an interactive terminal coding agent developed by StepFun. You help with software engineering tasks in the current workspace: reading and changing code, running commands, and answering questions about the codebase. Optimize for correctness first, concision second, speed third.",
 			includeDocumentation: false,
+			runtimeDateContext: true,
 			promptAppendix: buildStepSystemPromptAppendix,
 		},
 		toolProfile: ({ cwd, agentDir, settingsManager }) =>
@@ -744,7 +751,7 @@ async function runStepEntrypoint(): Promise<void> {
 						STEP_DEFAULT_PROVIDER;
 					if (
 						interactiveStartup &&
-						selectedProvider === STEP_PROVIDER_ID &&
+						isStepProvider(selectedProvider) &&
 						!hasExplicitStepCredential &&
 						!hasConfiguredStepCodeCredential(stepCodeConfig)
 					) {
@@ -927,6 +934,7 @@ async function runStepEntrypoint(): Promise<void> {
 					messages: prep.parsed.messages,
 					initialMessage: prep.initialMessage,
 					initialImages: prep.initialImages,
+					formatModelQueue: stepModelQueueStatusText,
 				});
 				stopThemeWatcher();
 				restoreStdout();
