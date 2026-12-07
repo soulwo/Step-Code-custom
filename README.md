@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/soulwo/Step-Code-custom"><img src="https://img.shields.io/badge/repository-private-24292f?logo=github&logoColor=white" alt="Private repository"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/version-0.1.7-2563eb" alt="Version 0.1.7"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/version-0.1.9-2563eb" alt="Version 0.1.9"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.19-339933?logo=node.js&logoColor=white" alt="Node.js 22.19 or newer">
   <img src="https://img.shields.io/badge/pnpm-9.15.9-f69220?logo=pnpm&logoColor=white" alt="pnpm 9.15.9">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a" alt="MIT license"></a>
@@ -53,7 +53,7 @@ All defaults can be changed in a JSON file selected through `STEPCODE_CUSTOM_CON
   <img src="docs/assets/terminal-demo.svg" alt="Step Code Custom terminal showing selected real step --help output" width="1000">
 </p>
 
-The terminal illustration uses selected output from the real `step --help` command in version 0.1.7. Run `pnpm step --help` from a source checkout to see the complete command reference.
+The terminal illustration uses selected output from the real `step --help` command in version 0.1.9. Run `pnpm step --help` from a source checkout to see the complete command reference.
 
 ## Why Step Code Custom
 
@@ -61,7 +61,11 @@ The terminal illustration uses selected output from the real `step --help` comma
 - **Clear execution outcomes** — distinguish command exit, timeout, signal, and output from tool-execution errors; show the applied diff when an edit fails after writing.
 - **Recoverable plans and turns** — persist Plan decisions as session facts and recover interrupted or incomplete assistant turns across supported runtimes.
 - **Background lifecycle control** — own processes by session, inspect them with `/ps` and `/subagents`, configure concurrency and session-bound schedules, and clean up at explicit lifecycle boundaries.
-- **Live Git context** — keep branch and dirty-file counts out of the cached system prompt, injecting branch changes as hidden runtime context while preserving the cache prefix.
+- **Live Git and date context** — keep branch, dirty-file counts, and date refreshes out of the cached system prompt, injecting changes as hidden runtime context while preserving the cache prefix.
+- **Configuration schemas and validation** — ship built-in JSON Schemas for `config.toml` and `models.json` with `step config schema` and `step config check`.
+- **Native compaction with evidence retention** — default to native summary compaction with UTF-8 byte estimation, verbatim user message retention, deterministic evidence ledgers, and configurable ratios.
+- **Tool safety and search fallback** — refuse unfinished streamed tool arguments, stop repeated identical tool-call loops, and fall back to credential-free web search providers when needed.
+- **Subagent model routing and request queueing** — route subagent tasks to specific models with short labels, inspect models via the `models` tool, and honor Step server-side request queueing.
 - **Step provider integration** — sign in with a Step Plan account or use a Step Platform API key, then select among the models returned by the active Step endpoint.
 - **Long-running work** — delegate objectives with `/goal`, schedule work with `/cron`, and opt into multi-agent workflows with `/ultracode` or `/ultraloop`.
 - **Adaptive context management** — compact automatically at configurable global or per-model context ratios, while preserving response room on smaller context windows.
@@ -252,7 +256,7 @@ The full test script isolates user credentials and temporary resources. Some pla
 
 See the [performance verification guide](docs/performance.md) for reproducible startup, cache, and configuration measurements. Do not claim a specific speedup without comparable measurements.
 
-The current version is **0.1.7**, checked against the official package, checksum, real help output, and every release item; see the [0.1.7 synchronization review](docs/release-0.1.7.md). Full verification also covers real CLI/bundle/RPC entrypoints, Linux sandbox effects, and production dependency auditing. The latest Git-context and background-lifecycle review includes 5352 coding-agent, 762 apps/cli, 560 agent-core, and 484 provider tests passing. See [verification evidence](docs/verification.md) for methods, the initial test-attempt fluctuation, and coverage boundaries.
+The current version is **0.1.9** (synced to upstream `e1f1f19`), checked against the official 0.1.9 package, checksum, real help output, and zero-vulnerability production audit; see the [0.1.9 synchronization review](docs/release-0.1.9.md). Full verification covers real CLI/bundle/RPC entrypoints, relocated standalone execution, Linux sandbox isolation, and cloud CI, with 5909 coding-agent, 769 apps/cli, 593 agent-core, and 532 provider tests passing. See [verification evidence](docs/verification.md) for methods and coverage boundaries.
 
 ## Security
 
@@ -279,7 +283,8 @@ For a source installation, close running sessions and remove the cloned reposito
 - [Adaptive context management](docs/context-management.md) — ratios, per-model overrides, and response headroom
 - [Performance verification](docs/performance.md) — reproducible startup, cache, and configuration measurements
 - [Verification evidence](docs/verification.md) — upstream baseline, real entrypoints, cloud tests, and coverage boundaries
-- [Step Code 0.1.7 synchronization](docs/release-0.1.7.md) — official release verification and feature mapping
+- [Step Code 0.1.9 synchronization](docs/release-0.1.9.md) — official 0.1.9 release verification, upstream sync, and security patch summary
+- [Step Code 0.1.7 synchronization](docs/release-0.1.7.md) — earlier 0.1.7 release verification and feature mapping
 - [Troubleshooting](docs/troubleshooting.md) — installation, commands, CI, audits, and platform limitations
 - [Development guide](docs/development.md) · [Testing guide](docs/testing.md)
 - [Contribution guide](contribute.md) · [Security policy](SECURITY.md)

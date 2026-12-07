@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/soulwo/Step-Code-custom"><img src="https://img.shields.io/badge/repository-private-24292f?logo=github&logoColor=white" alt="私有仓库"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/version-0.1.7-2563eb" alt="版本 0.1.7"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/version-0.1.9-2563eb" alt="版本 0.1.9"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.19-339933?logo=node.js&logoColor=white" alt="Node.js 22.19 或更高版本">
   <img src="https://img.shields.io/badge/pnpm-9.15.9-f69220?logo=pnpm&logoColor=white" alt="pnpm 9.15.9">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a" alt="MIT 许可"></a>
@@ -53,7 +53,7 @@ Step Code Custom 是基于上游 [stepfun-ai/Step-Code](https://github.com/stepf
   <img src="docs/assets/terminal-demo.svg" alt="Step Code Custom 终端展示真实 step --help 输出的精选内容" width="1000">
 </p>
 
-终端图使用 0.1.7 版本真实 `step --help` 输出的精选内容。在源码目录运行 `pnpm step --help` 可查看完整命令说明。
+终端图使用 0.1.9 版本真实 `step --help` 输出的精选内容。在源码目录运行 `pnpm step --help` 可查看完整命令说明。
 
 ## 项目特性
 
@@ -61,7 +61,11 @@ Step Code Custom 是基于上游 [stepfun-ai/Step-Code](https://github.com/stepf
 - **明确的执行结果**：区分命令退出、超时、信号与工具错误；编辑调用在写入后失败时仍展示实际变更。
 - **可恢复的计划与轮次**：将 Plan 决定保存为会话事实，并为中断或不完整的助手轮次提供恢复处理。
 - **后台任务生命周期**：按会话管理后台进程与子代理，支持 `/ps`、`/subagents`、会话级定时任务和并发设置，退出时执行明确清理。
-- **实时 Git 上下文**：系统提示不固化分支和未提交文件数；分支变化时注入隐藏运行时上下文，保持缓存前缀稳定。
+- **实时 Git 与日期上下文**：系统提示不固化分支、未提交文件数与日期；变化时通过隐藏运行时上下文注入，保持缓存前缀稳定。
+- **配置 Schema 与校验**：内置 `config.toml` / `models.json` 编辑器 JSON Schema，支持 `step config schema` 与 `step config check`。
+- **原生摘要压缩与证据留存**：默认采用原生摘要压缩与 UTF-8 字节估算，保留用户原话、确定性证据账本与防重复框架，支持按全局或单模型比例触发。
+- **工具参数保护与无凭据搜索回退**：拒绝未完成的流式工具参数并拦截重复工具调用循环；`search_web` 在无凭据或额度耗尽时自动回退至免费搜索源。
+- **子代理模型路由与请求排队**：支持按任务指定子代理模型与短标签、新增 `models` 工具，并支持 Step 服务端请求排队。
 - **Step provider 接入**：支持 Step Plan 账号登录和 Step Platform API Key，并可切换当前 Step endpoint 返回的模型。
 - **长任务与多代理**：通过 `/goal` 管理持续目标，通过 `/cron` 定时执行，通过 `/ultracode` 或 `/ultraloop` 启用多代理工作流。
 - **自适应上下文管理**：支持按全局或单模型上下文比例自动压缩，并为较小上下文窗口保留足够的响应空间。
@@ -252,7 +256,7 @@ pnpm run check
 
 启动性能、冷/热缓存和定制参数的可复现测量方法见[性能验证指南](docs/performance.md)；没有实测数据时不声明具体提速百分比。
 
-当前版本为 **0.1.7**，已核对官方发布包、校验和、真实帮助输出及全部发布项；逐项实现与测试见 [0.1.7 同步说明](docs/release-0.1.7.md)。完整复核还覆盖真实 CLI/bundle/RPC、Linux sandbox 和生产依赖审计，最新 Git 上下文与后台生命周期复核结果为 coding-agent 5352 项、apps/cli 762 项、Agent Core 560 项、Provider 484 项通过；测试方法、首次波动与覆盖边界见[验证证据](docs/verification.md)。
+当前版本为 **0.1.9**（同步上游 `e1f1f19`），已核对官方 0.1.9 发布包、校验和、真实帮助输出及生产依赖安全清零；详细对照见 [0.1.9 同步说明](docs/release-0.1.9.md)。完整复核覆盖真实 CLI/bundle/RPC、源码树外自包含运行、Linux sandbox 与云端全量测试，最新结果为 coding-agent 5909 项、apps/cli 769 项、Agent Core 593 项、Provider 532 项通过，生产依赖漏洞 0 项；测试方法与覆盖边界见[验证证据](docs/verification.md)。
 
 ## 安全
 
@@ -279,7 +283,8 @@ pnpm audit --prod --audit-level moderate
 - [自适应上下文管理](docs/context-management.md)：压缩比例、单模型覆盖与响应空间保护
 - [性能验证指南](docs/performance.md)：可复现的启动、缓存与配置测量
 - [验证证据](docs/verification.md)：上游基线、真实入口、云端测试与覆盖边界
-- [0.1.7 同步说明](docs/release-0.1.7.md)：官方发布核验与逐项功能对照
+- [0.1.9 同步说明](docs/release-0.1.9.md)：官方 0.1.9 发布核验、上游同步与安全升级对照
+- [0.1.7 同步说明](docs/release-0.1.7.md)：历史 0.1.7 发布核验与逐项功能对照
 - [故障排查](docs/troubleshooting.md)：安装、命令、CI、审计和平台限制
 - [开发指南](docs/development.md) · [测试指南](docs/testing.md)
 - [贡献指南](contribute.md) · [安全政策](SECURITY.md)
