@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">Step Code Custom 0.1.9 Measured Performance Benchmarks</title>
+  <desc id="desc">Four-panel benchmark comparison showing measured same-machine results for streaming JSON parsing, model catalog warm startup, bounded find_files stat concurrency, and standalone bundle CLI/RPC startup.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#090d16"/>
+      <stop offset="0.6" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="barCustom" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="barGreen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="800" rx="28" fill="url(#bg)"/>
+  <circle cx="1080" cy="80" r="210" fill="#38bdf8" opacity="0.08"/>
+  <circle cx="120" cy="720" r="240" fill="#818cf8" opacity="0.09"/>
+
+  <!-- Header -->
+  <text x="52" y="64" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="29" font-weight="700">Measured Performance Benchmarks</text>
+  <text x="52" y="96" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="14.5">Same Machine · Identical Output · Windows 11 x64 · i5-12400F · 15.8 GB RAM · Node v22.19.0 · v0.1.9 (e1f1f19)</text>
+
+  <!-- Legend -->
+  <rect x="780" y="44" width="14" height="14" rx="3" fill="#475569"/>
+  <text x="802" y="56" fill="#cbd5e1" font-family="Segoe UI, Arial, sans-serif" font-size="14">Upstream Baseline</text>
+  <rect x="960" y="44" width="14" height="14" rx="3" fill="url(#barCustom)"/>
+  <text x="982" y="56" fill="#e0f2fe" font-family="Segoe UI, Arial, sans-serif" font-size="14">Step Code Custom</text>
+
+  <!-- PANEL 1: Streaming Tool-Call JSON Parsing -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="52" y="124" width="532" height="292" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="76" y="160" fill="#f8fafc" font-size="18" font-weight="700">1. Streaming Tool-Call JSON Parser CPU</text>
+    <rect x="444" y="139" width="118" height="28" rx="14" fill="#0c4a6e"/>
+    <text x="503" y="158" text-anchor="middle" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="13" font-weight="700">-91.9% CPU</text>
+    <text x="76" y="186" fill="#94a3b8" font-size="13.5">Paced real-time stream (2ms/delta) · Final parseFinalToolArguments identical</text>
+
+    <!-- 135 KB -->
+    <text x="76" y="224" fill="#cbd5e1" font-size="14" font-weight="600">135 KB payload · 997 deltas (2s stream)</text>
+    <rect x="76" y="236" width="350" height="22" rx="6" fill="#475569"/>
+    <text x="438" y="252" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="13">1,888.8 ms (997x)</text>
+    <rect x="76" y="264" width="30" height="22" rx="6" fill="url(#barCustom)"/>
+    <text x="118" y="280" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="13" font-weight="700">159.0 ms (84x) · 11.9× faster</text>
+
+    <!-- 300 KB -->
+    <text x="76" y="318" fill="#cbd5e1" font-size="14" font-weight="600">300 KB payload · 1,995 deltas (4s stream)</text>
+    <rect x="76" y="330" width="350" height="22" rx="6" fill="#475569"/>
+    <text x="438" y="346" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="13">9,169.4 ms (1995x)</text>
+    <rect x="76" y="358" width="29" height="22" rx="6" fill="url(#barCustom)"/>
+    <text x="118" y="374" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="13" font-weight="700">746.8 ms (167x) · 12.3× faster</text>
+
+    <text x="76" y="402" fill="#4ade80" font-size="12.5">✓ Output verified byte-for-byte identical; set streamingParseIntervalMs=0 to disable</text>
+  </g>
+
+  <!-- PANEL 2: Model Catalog Warm Startup -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="616" y="124" width="532" height="292" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="640" y="160" fill="#f8fafc" font-size="18" font-weight="700">2. Step Model Catalog Warm Startup</text>
+    <rect x="1008" y="139" width="118" height="28" rx="14" fill="#064e3b"/>
+    <text x="1067" y="158" text-anchor="middle" fill="#6ee7b7" font-family="Cascadia Code, Consolas, monospace" font-size="13" font-weight="700">42.5× faster</text>
+    <text x="640" y="186" fill="#94a3b8" font-size="13.5">Simulated 800ms /v1/models latency · 5-run median · Fresh cache (5 min TTL)</text>
+
+    <text x="640" y="232" fill="#cbd5e1" font-size="14" font-weight="600">Upstream behavior (modelCatalogTtlMs = 0 · blocks every launch)</text>
+    <rect x="640" y="246" width="390" height="28" rx="6" fill="#475569"/>
+    <text x="1042" y="265" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="14">862.7 ms</text>
+
+    <text x="640" y="308" fill="#cbd5e1" font-size="14" font-weight="600">Custom default (TTL = 300s · instant cache + async background refresh)</text>
+    <rect x="640" y="322" width="14" height="28" rx="4" fill="url(#barGreen)"/>
+    <text x="668" y="341" fill="#6ee7b7" font-family="Cascadia Code, Consolas, monospace" font-size="14.5" font-weight="700">20.3 ms  (-842.4 ms saved · 5/5 fast hits)</text>
+
+    <text x="640" y="382" fill="#94a3b8" font-size="12.5">Cold start (no cache): 917.5 ms blocking (full model discovery preserved)</text>
+    <text x="640" y="402" fill="#4ade80" font-size="12.5">✓ Visible model catalog identical; failed refreshes keep last good cache</text>
+  </g>
+
+  <!-- PANEL 3: find_files Bounded Concurrency -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="52" y="442" width="532" height="278" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="76" y="478" fill="#f8fafc" font-size="17.5" font-weight="700">3. find_files I/O Spike Control (3K Files)</text>
+    <rect x="436" y="457" width="126" height="28" rx="14" fill="#3b0764"/>
+    <text x="499" y="476" text-anchor="middle" fill="#e9d5ff" font-family="Cascadia Code, Consolas, monospace" font-size="12.5" font-weight="700">-98.9% peak</text>
+    <text x="76" y="504" fill="#94a3b8" font-size="13.5">Peak concurrent fs.stat calls across 3,000 files · Sorted output identical</text>
+
+    <text x="76" y="544" fill="#cbd5e1" font-size="14" font-weight="600">Upstream unbounded Promise.all()</text>
+    <rect x="76" y="556" width="380" height="26" rx="6" fill="#475569"/>
+    <text x="468" y="574" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">3,000 active</text>
+
+    <text x="76" y="614" fill="#cbd5e1" font-size="14" font-weight="600">Custom bounded pool (findStatConcurrency = 32)</text>
+    <rect x="76" y="626" width="12" height="26" rx="4" fill="#c084fc"/>
+    <text x="102" y="644" fill="#e9d5ff" font-family="Cascadia Code, Consolas, monospace" font-size="14" font-weight="700">32 active (caps FD &amp; event-loop spikes)</text>
+
+    <text x="76" y="682" fill="#94a3b8" font-size="12.5">Local NVMe elapsed: 20.1 ms (unbounded) vs 24.1 ms (bounded-32, +4 ms trade-off)</text>
+    <text x="76" y="704" fill="#4ade80" font-size="12.5">✓ All 3,000 sorted file entries verified identical (zero truncation)</text>
+  </g>
+
+  <!-- PANEL 4: Real CLI & RPC Startup -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="616" y="442" width="532" height="278" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="640" y="478" fill="#f8fafc" font-size="18" font-weight="700">4. Real CLI &amp; RPC Startup (5-Run Median)</text>
+    <rect x="1008" y="457" width="118" height="28" rx="14" fill="#0c4a6e"/>
+    <text x="1067" y="476" text-anchor="middle" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="13" font-weight="700">2.73× RPC</text>
+    <text x="640" y="504" fill="#94a3b8" font-size="13.5">Standalone bundle repaired for Node 22 ESM &amp; self-contained assets</text>
+
+    <text x="640" y="540" fill="#cbd5e1" font-size="13.5" font-weight="600">--version startup (lower is better)</text>
+    <rect x="640" y="550" width="168" height="20" rx="5" fill="#475569"/>
+    <text x="820" y="565" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="12.5">Official 0.1.9 step.exe (Bun): 923.8 ms</text>
+    <rect x="640" y="576" width="120" height="20" rx="5" fill="url(#barCustom)"/>
+    <text x="772" y="591" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="12.5" font-weight="700">Custom Node bundle: 656.9 ms (-28.9%)</text>
+
+    <text x="640" y="624" fill="#cbd5e1" font-size="13.5" font-weight="600">RPC get_state startup (2 warmup + 5 runs, isolated agentDir)</text>
+    <rect x="640" y="634" width="330" height="20" rx="5" fill="#475569"/>
+    <text x="980" y="649" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="12.5">apps/cli: 3,210.2 ms</text>
+    <rect x="640" y="660" width="121" height="20" rx="5" fill="url(#barGreen)"/>
+    <text x="772" y="675" fill="#6ee7b7" font-family="Cascadia Code, Consolas, monospace" font-size="12.5" font-weight="700">Node bundle: 1,177.4 ms (2.73× faster)</text>
+
+    <text x="640" y="704" fill="#94a3b8" font-size="12.5">Note: Official 0.1.9 step.exe is a 131 MB Bun binary; source bundle runs on Node 22.</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="52" y="756" fill="#cbd5e1" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="600">Zero Feature Stripping:</text>
+  <text x="206" y="756" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">Every optimization preserves upstream contracts and outputs. See docs/performance.md for full raw samples and reproduction steps.</text>
+</svg>

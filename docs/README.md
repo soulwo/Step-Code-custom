@@ -7,8 +7,8 @@ Use this index for current product and maintenance documentation. Historical res
 - [Project overview and installation](../README.md) — features, source installation, sign-in, examples, shortcuts, and verification.
 - [中文项目说明](../README.zh-CN.md) — 项目特性、安装、使用示例与定制入口。
 - [Step configuration files](step-configuration.md) — global and project TOML settings, credentials, permissions, environment variables, and runtime behavior.
-- [Adaptive context management](context-management.md) — compaction ratios, per-model overrides, and response headroom.
-- [Performance verification](performance.md) — reproducible startup, cache, and configuration measurements.
+- [Adaptive context management](context-management.md) — native summary compaction defaults, UTF-8 byte estimation, ratios, and response headroom.
+- [Performance verification & benchmarks](performance.md) — same-machine measured comparisons, raw samples, and reproducible RPC profiling.
 - [Verification evidence](verification.md) — latest upstream baseline, real entrypoint/RPC results, cloud test totals, and coverage boundaries.
 - [Step Code 0.1.9 synchronization](release-0.1.9.md) — latest official 0.1.9 release evidence and upstream sync mapping.
 - [Step Code 0.1.7 synchronization](release-0.1.7.md) — earlier 0.1.7 official release evidence and feature-by-feature mapping.
