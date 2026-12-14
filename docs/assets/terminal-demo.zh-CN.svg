@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="title desc">
+  <title id="title">Step Code Custom 0.1.9 中文终端功能参考</title>
+  <desc id="desc">展示 Step Code Custom 0.1.9 的真实 CLI 输出、核心命令与 100% 上游接口对齐核验。</desc>
+  <defs>
+    <linearGradient id="backdrop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#090d16"/>
+      <stop offset="0.55" stop-color="#111827"/>
+      <stop offset="1" stop-color="#1b1538"/>
+    </linearGradient>
+    <linearGradient id="accentBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="0.5" stop-color="#818cf8"/>
+      <stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+    <filter id="windowShadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="780" rx="28" fill="url(#backdrop)"/>
+  <circle cx="1070" cy="90" r="220" fill="#7c3aed" opacity="0.12"/>
+  <circle cx="110" cy="700" r="250" fill="#2563eb" opacity="0.11"/>
+
+  <g filter="url(#windowShadow)">
+    <rect x="44" y="38" width="1112" height="704" rx="18" fill="#0d1117" stroke="#334155" stroke-width="1.5"/>
+    <path d="M62 38h1076a18 18 0 0 1 18 18v42H44V56a18 18 0 0 1 18-18z" fill="#161b22"/>
+    <rect x="44" y="96" width="1112" height="2" fill="url(#accentBar)" opacity="0.7"/>
+
+    <circle cx="78" cy="68" r="7" fill="#ff5f57"/>
+    <circle cx="102" cy="68" r="7" fill="#febc2e"/>
+    <circle cx="126" cy="68" r="7" fill="#28c840"/>
+    <text x="580" y="73" text-anchor="middle" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="15" font-weight="600">Step Code Custom — 终端命令参考（真实 CLI 输出）</text>
+
+    <rect x="920" y="54" width="102" height="26" rx="13" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="971" y="72" text-anchor="middle" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="12.5" font-weight="600">v0.1.9</text>
+    <rect x="1032" y="54" width="102" height="26" rx="13" fill="#14532d" stroke="#22c55e" stroke-opacity="0.5"/>
+    <text x="1083" y="72" text-anchor="middle" fill="#86efac" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12.5" font-weight="600">0 安全漏洞</text>
+
+    <!-- Command 1 -->
+    <text x="76" y="138" fill="#e6edf3" font-family="Cascadia Code, Consolas, monospace" font-size="18">
+      <tspan fill="#4ade80" font-weight="700">$</tspan><tspan> node packages/coding-agent/dist/bundle/step.js --version</tspan>
+    </text>
+    <text x="96" y="166" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="17" font-weight="600">0.1.9</text>
+
+    <text x="76" y="206" fill="#e6edf3" font-family="Cascadia Code, Consolas, monospace" font-size="18">
+      <tspan fill="#4ade80" font-weight="700">$</tspan><tspan> step config check</tspan>
+    </text>
+    <text x="96" y="234" fill="#86efac" font-family="Cascadia Code, Consolas, monospace" font-size="16.5">Configuration is valid: ~/.stepcode/config.toml</text>
+
+    <line x1="76" y1="256" x2="1124" y2="256" stroke="#21262d" stroke-width="1.5"/>
+
+    <!-- Command 2 -->
+    <text x="76" y="290" fill="#e6edf3" font-family="Cascadia Code, Consolas, monospace" font-size="18">
+      <tspan fill="#4ade80" font-weight="700">$</tspan><tspan> step --help</tspan>
+    </text>
+    <text x="76" y="320" fill="#f8fafc" font-family="Cascadia Code, Consolas, monospace" font-size="16" font-weight="600">step - AI coding assistant with read, bash, edit, write tools</text>
+
+    <!-- Left column -->
+    <text x="76" y="360" fill="#60a5fa" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="16" font-weight="700">常用命令与配置管理：</text>
+    <text y="390" fill="#cbd5e1" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14.5">
+      <tspan x="92" fill="#c4b5fd" font-family="Cascadia Code, Consolas, monospace">step login / logout</tspan><tspan x="296">Step Plan 浏览器登录与凭据管理</tspan>
+      <tspan x="92" dy="29" fill="#c4b5fd" font-family="Cascadia Code, Consolas, monospace">step config show</tspan><tspan x="296">查看已保存的 config.toml 与路径</tspan>
+      <tspan x="92" dy="29" fill="#c4b5fd" font-family="Cascadia Code, Consolas, monospace">step config schema</tspan><tspan x="296">输出编辑器补全用 JSON Schema</tspan>
+      <tspan x="92" dy="29" fill="#c4b5fd" font-family="Cascadia Code, Consolas, monospace">step config check</tspan><tspan x="296">校验配置中无效或被忽略的键值</tspan>
+      <tspan x="92" dy="29" fill="#c4b5fd" font-family="Cascadia Code, Consolas, monospace">step update</tspan><tspan x="296">更新程序、扩展与模型目录</tspan>
+    </text>
+
+    <!-- Right column -->
+    <text x="612" y="360" fill="#60a5fa" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="16" font-weight="700">精选运行选项（100% 保留上游接口）：</text>
+    <text y="390" fill="#cbd5e1" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14.5">
+      <tspan x="628" fill="#38bdf8" font-family="Cascadia Code, Consolas, monospace">-p, --print</tspan><tspan x="842">无界面单次执行并退出</tspan>
+      <tspan x="628" dy="29" fill="#38bdf8" font-family="Cascadia Code, Consolas, monospace">-c / -r [id]</tspan><tspan x="842">继续最近会话 / 浏览历史恢复</tspan>
+      <tspan x="628" dy="29" fill="#38bdf8" font-family="Cascadia Code, Consolas, monospace">--model &lt;pat&gt;</tspan><tspan x="842">指定 provider/模型或思考档位</tspan>
+      <tspan x="628" dy="29" fill="#38bdf8" font-family="Cascadia Code, Consolas, monospace">--plan-review-surface</tspan><tspan x="842">RPC 端渲染计划审批界面</tspan>
+      <tspan x="628" dy="29" fill="#38bdf8" font-family="Cascadia Code, Consolas, monospace">--context-projection</tspan><tspan x="842">off（原生压缩）| clm-v1</tspan>
+    </text>
+
+    <!-- Bottom guarantee strip -->
+    <rect x="76" y="556" width="1048" height="106" rx="12" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="100" y="588" fill="#a78bfa" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14" font-weight="700">已实证的零阉割对齐与运行时保障</text>
+    <text y="618" fill="#e2e8f0" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14">
+      <tspan x="100" fill="#4ade80" font-weight="700">✓</tspan><tspan> 162 行 --help 输出与官方二进制逐字完全一致</tspan>
+      <tspan x="600" fill="#4ade80" font-weight="700">✓</tspan><tspan> 已同步公开上游 e1f1f19（相对上游落后 0 提交）</tspan>
+    </text>
+    <text y="644" fill="#e2e8f0" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14">
+      <tspan x="100" fill="#4ade80" font-weight="700">✓</tspan><tspan> 独立自包含 Bundle 可脱离源码树独立运行</tspan>
+      <tspan x="600" fill="#4ade80" font-weight="700">✓</tspan><tspan> 所有性能定制支持 STEPCODE_CUSTOM_CONFIG 一键还原</tspan>
+    </text>
+
+    <!-- Footer status bar -->
+    <path d="M44 694h1112v30a18 18 0 0 1-18 18H62a18 18 0 0 1-18-18v-30z" fill="#161b22"/>
+    <line x1="44" y1="694" x2="1156" y2="694" stroke="#21262d" stroke-width="1"/>
+    <text x="76" y="724" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="13.5">基于真实 CLI 输出制作 · Step Code Custom 0.1.9 · Node.js &gt;=22.19 · pnpm 9.15.9</text>
+    <text x="1124" y="724" text-anchor="end" fill="#7dd3fc" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="13.5" font-weight="600">云端 CI 7,900+ 测试全绿 · 0 漏洞</text>
+  </g>
+</svg>

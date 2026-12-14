@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased] - 2026-12-14 Maintenance & Bilingual Docs Upgrade
+
+### Security
+
+- Upgraded `protobufjs` override from `7.6.5` to `7.6.6`, resolving `GHSA-vr58-973w-rrxh` (moderate) and `GHSA-85hq-9rm8-3w8q` (low) and bringing workspace production vulnerabilities (including `low`) and cloud `npm audit` back to `0`.
+
+### Documentation & Showcase
+
+- Added localized Simplified Chinese showcase SVGs (`docs/assets/terminal-demo.zh-CN.svg`, `docs/assets/project-architecture.zh-CN.svg`, `docs/assets/performance-benchmark.zh-CN.svg`) and Chinese counterpart guides (`docs/README.zh-CN.md`, `docs/performance.zh-CN.md`, `docs/customization.zh-CN.md`, `docs/verification.zh-CN.md`) with bidirectional English/Chinese navigation.
+- Recorded the 2026-12-14 dual-source upstream check: public `origin/main` remains at `e1f1f19` while official binary `0.2.0` (`2026-12-12`) contains code/docs not yet synced to public `main` (downstream stays honestly at `0.1.9` until public source parity).
+
 ## [0.1.9] - 2026-12-08 (Synced to upstream `e1f1f19` & official `0.1.9`)
 
 ### Added

@@ -49,7 +49,7 @@ Across 1,355 source files in the repository, local policy is isolated inside `pa
 | **File & session I/O** | Unbounded `Promise.all` (up to 5,000 `stat`s) & unbounded dir scans | Bounded worker pools: `findStatConcurrency = 32`, `sessionScanConcurrency = 8` | **Identical sorted file list**; limits are configurable |
 | **State durability** | Direct overwrite writes | Same-directory temp file + `fsync` + atomic rename preserving POSIX file modes & `umask` | Protects `auth.json`, session JSONL, and external config from truncation |
 | **Standalone bundle & Windows** | ESM/CJS ambiguity breaks standalone bundle; Windows absolute globs fail after cwd removal | Self-contained Node 22 ESM bundle verified in CI; fixes Windows absolute globs, session migration `basename`, canonical `getStepAuthPath`, and cross-root session dir detection | Bundle runs cleanly outside the source tree |
-| **Production security** | Older transitive versions trigger advisories | Patched MCP SDK, `cross-spawn`, `minimatch`, `ws`, `node-forge`, `hono`, and `@hono/node-server` | **0 vulnerabilities** across workspace and standalone sandbox lock |
+| **Production security** | Older transitive versions trigger advisories | Patched MCP SDK, `cross-spawn`, `minimatch`, `ws`, `node-forge`, `hono`, `@hono/node-server`, and `protobufjs 7.6.6` | **0 vulnerabilities (including low)** across workspace and standalone sandbox lock |
 
 ---
 
@@ -197,17 +197,18 @@ See the [customization guide](docs/customization.md), [adaptive context manageme
 ## Upstream sync, verification & security
 
 - **Remotes**: `origin` tracks `stepfun-ai/Step-Code`; `custom` pushes to `soulwo/Step-Code-custom`. See the [upstream synchronization guide](docs/upstream-sync.md) for conflict hotspots and rollback branches.
-- **Latest verified state (`0.1.9` / upstream `e1f1f19`)**:
+- **Latest verified state (rechecked 2026-12-14)**:
+  - Downstream version **`0.1.9`** synced to public upstream `origin/main` `e1f1f19` (0 commits behind public `main`). Note: official binary `0.2.0` (published 2026-12-12) includes features not yet pushed to public `main` (e.g., offline session import); this repository keeps `0.1.9` honestly until those commits reach public upstream.
   - Cloud CI green across the entire monorepo: `coding-agent` **5,909**, `apps/cli` **769**, `agent-core` **593**, `providers` **532**, `lark-adapter` **43**, `scripts` **37**, `telemetry` **15**, `config` **12**, `custom` **6**, `contracts` **5**, `tui` passed, standalone bundle smoke passed, Ubuntu 24.04 Linux sandbox isolation assertions all `true`.
-  - Production dependency audit (`pnpm audit --prod --audit-level moderate`) and standalone sandbox lock audit: **0 vulnerabilities**.
-  - See [verification evidence](docs/verification.md) and [0.1.9 synchronization](docs/release-0.1.9.md) for full run links and uncovered boundaries.
+  - Upgraded `protobufjs` to `7.6.6` (`52665d5`, 2026-12-14): workspace production audit (including `low`) and standalone sandbox lock audit report **0 vulnerabilities**, and cloud `npm audit` is green.
+  - See [verification evidence](docs/verification.md) ([中文](docs/verification.zh-CN.md)) and [0.1.9 synchronization](docs/release-0.1.9.md) for full run links and uncovered boundaries.
 
 ---
 
 ## Documentation index
 
-- [Documentation index](docs/README.md) · [Customization guide](docs/customization.md) · [Customization package contract](packages/custom/README.md)
-- [Performance benchmarks](docs/performance.md) · [Verification evidence](docs/verification.md) · [0.1.9 sync](docs/release-0.1.9.md) · [0.1.7 sync](docs/release-0.1.7.md)
+- [Documentation index](docs/README.md) ([中文总目录](docs/README.zh-CN.md)) · [Customization guide](docs/customization.md) ([中文](docs/customization.zh-CN.md)) · [Customization package contract](packages/custom/README.md)
+- [Performance benchmarks](docs/performance.md) ([中文](docs/performance.zh-CN.md)) · [Verification evidence](docs/verification.md) ([中文](docs/verification.zh-CN.md)) · [0.1.9 sync](docs/release-0.1.9.md) · [0.1.7 sync](docs/release-0.1.7.md)
 - [Adaptive context management](docs/context-management.md) · [Step configuration](docs/step-configuration.md) · [Upstream sync](docs/upstream-sync.md)
 - [Troubleshooting](docs/troubleshooting.md) · [Development](docs/development.md) · [Testing](docs/testing.md) · [Contribution](contribute.md) · [Security](SECURITY.md)
 

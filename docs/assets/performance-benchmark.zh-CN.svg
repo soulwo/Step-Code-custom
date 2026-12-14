@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">Step Code Custom 0.1.9 同机同条件实测性能对比</title>
+  <desc id="desc">四象限同机真实基准对比图，涵盖流式工具参数解析 CPU、模型目录热启动、3000 文件元数据并发尖峰及真实 CLI/RPC 启动耗时。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#090d16"/>
+      <stop offset="0.6" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="barCustom" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="barGreen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="800" rx="28" fill="url(#bg)"/>
+  <circle cx="1080" cy="80" r="210" fill="#38bdf8" opacity="0.08"/>
+  <circle cx="120" cy="720" r="240" fill="#818cf8" opacity="0.09"/>
+
+  <!-- Header -->
+  <text x="52" y="64" fill="#f8fafc" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="29" font-weight="700">同机同条件真实性能对比（输出 100% 一致）</text>
+  <text x="52" y="96" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14">Windows 11 x64 · Intel Core i5-12400F · 15.8 GB RAM · Node v22.19.0 · v0.1.9（上游 e1f1f19 · 0 漏洞）</text>
+
+  <!-- Legend -->
+  <rect x="816" y="44" width="14" height="14" rx="3" fill="#475569"/>
+  <text x="838" y="56" fill="#cbd5e1" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14">官方上游基线</text>
+  <rect x="960" y="44" width="14" height="14" rx="3" fill="url(#barCustom)"/>
+  <text x="982" y="56" fill="#e0f2fe" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="14">Step Code Custom</text>
+
+  <!-- PANEL 1 -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="52" y="124" width="532" height="292" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="76" y="160" fill="#f8fafc" font-size="18" font-weight="700">1. 流式工具参数 JSON 解析 CPU 耗时</text>
+    <rect x="440" y="139" width="122" height="28" rx="14" fill="#0c4a6e"/>
+    <text x="501" y="158" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="700">CPU 降 91.9%</text>
+    <text x="76" y="186" fill="#94a3b8" font-size="13">模拟真实 2ms/delta 流式速率 · 结束块仍走官方完整校验</text>
+
+    <text x="76" y="224" fill="#cbd5e1" font-size="13.5" font-weight="600">135 KB 参数 · 997 个 delta（模拟 2 秒流式写入）</text>
+    <rect x="76" y="236" width="334" height="22" rx="6" fill="#475569"/>
+    <text x="422" y="252" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="13">1,888.8 ms (997次)</text>
+    <rect x="76" y="264" width="29" height="22" rx="6" fill="url(#barCustom)"/>
+    <text x="116" y="280" fill="#7dd3fc" font-size="13" font-weight="700">159.0 ms（84次）· 快 11.9×</text>
+
+    <text x="76" y="318" fill="#cbd5e1" font-size="13.5" font-weight="600">300 KB 参数 · 1,995 个 delta（模拟 4 秒大补丁）</text>
+    <rect x="76" y="330" width="334" height="22" rx="6" fill="#475569"/>
+    <text x="422" y="346" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="13">9,169.4 ms (1995次)</text>
+    <rect x="76" y="358" width="28" height="22" rx="6" fill="url(#barCustom)"/>
+    <text x="116" y="374" fill="#7dd3fc" font-size="13" font-weight="700">746.8 ms（167次）· 快 12.3×</text>
+
+    <text x="76" y="402" fill="#4ade80" font-size="12.5">✓ 最终参数逐字节一致；设 streamingParseIntervalMs=0 可还原</text>
+  </g>
+
+  <!-- PANEL 2 -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="616" y="124" width="532" height="292" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="640" y="160" fill="#f8fafc" font-size="18" font-weight="700">2. Step 模型目录热启动等待</text>
+    <rect x="1008" y="139" width="118" height="28" rx="14" fill="#064e3b"/>
+    <text x="1067" y="158" text-anchor="middle" fill="#6ee7b7" font-size="13" font-weight="700">提速 42.5×</text>
+    <text x="640" y="186" fill="#94a3b8" font-size="13">受控本地 HTTP 模拟 800ms 延迟 · 5 轮中位数 · 5 分钟 TTL</text>
+
+    <text x="640" y="232" fill="#cbd5e1" font-size="13.5" font-weight="600">官方行为（modelCatalogTtlMs = 0 · 每次启动阻塞等网）</text>
+    <rect x="640" y="246" width="384" height="28" rx="6" fill="#475569"/>
+    <text x="1036" y="265" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="14">862.7 ms</text>
+
+    <text x="640" y="308" fill="#cbd5e1" font-size="13.5" font-weight="600">定制默认（TTL = 300s · 秒进会话 + 后台异步刷新）</text>
+    <rect x="640" y="322" width="14" height="28" rx="4" fill="url(#barGreen)"/>
+    <text x="668" y="341" fill="#6ee7b7" font-size="14" font-weight="700">20.3 ms（少等 842.4 ms · 5/5 命中快路径）</text>
+
+    <text x="640" y="382" fill="#94a3b8" font-size="12.5">无缓存首次冷启动：917.5 ms 正常阻塞拉取（完整保留模型发现）</text>
+    <text x="640" y="402" fill="#4ade80" font-size="12.5">✓ 可见模型列表完全一致；离线或刷新失败保留最后一份好缓存</text>
+  </g>
+
+  <!-- PANEL 3 -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="52" y="442" width="532" height="278" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="76" y="478" fill="#f8fafc" font-size="17.5" font-weight="700">3. find_files 并发 I/O 尖峰压降（3K 文件）</text>
+    <rect x="440" y="457" width="122" height="28" rx="14" fill="#3b0764"/>
+    <text x="501" y="476" text-anchor="middle" fill="#e9d5ff" font-size="12.5" font-weight="700">峰值降 98.9%</text>
+    <text x="76" y="504" fill="#94a3b8" font-size="13">3,000 个嵌套文件 fs.stat 峰值并发数 · 排序输出完全一致</text>
+
+    <text x="76" y="544" fill="#cbd5e1" font-size="13.5" font-weight="600">官方无界 Promise.all()</text>
+    <rect x="76" y="556" width="368" height="26" rx="6" fill="#475569"/>
+    <text x="456" y="574" fill="#cbd5e1" font-size="13.5">3,000 并发</text>
+
+    <text x="76" y="614" fill="#cbd5e1" font-size="13.5" font-weight="600">定制有界工作池（findStatConcurrency = 32）</text>
+    <rect x="76" y="626" width="12" height="26" rx="4" fill="#c084fc"/>
+    <text x="102" y="644" fill="#e9d5ff" font-size="13.5" font-weight="700">32 并发（防止大仓/网络盘句柄耗尽与卡顿）</text>
+
+    <text x="76" y="682" fill="#94a3b8" font-size="12.5">本地高速 NVMe 耗时几乎持平：20.1 ms（无界）vs 24.1 ms（有界 32）</text>
+    <text x="76" y="704" fill="#4ade80" font-size="12.5">✓ 全部 3,000 条排序结果逐项核验完全一致（绝不截断结果）</text>
+  </g>
+
+  <!-- PANEL 4 -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="616" y="442" width="532" height="278" rx="16" fill="#111827" stroke="#334155" stroke-width="1.4"/>
+    <text x="640" y="478" fill="#f8fafc" font-size="18" font-weight="700">4. 真实 CLI 与 RPC 启动耗时（5 轮中位数）</text>
+    <rect x="1008" y="457" width="118" height="28" rx="14" fill="#0c4a6e"/>
+    <text x="1067" y="476" text-anchor="middle" fill="#7dd3fc" font-size="13" font-weight="700">RPC 快 2.73×</text>
+    <text x="640" y="504" fill="#94a3b8" font-size="13">修复 Node 22 ESM 独立自包含 Bundle 启动与资源定位</text>
+
+    <text x="640" y="540" fill="#cbd5e1" font-size="13.5" font-weight="600">--version 冷启动（越低越快）</text>
+    <rect x="640" y="550" width="156" height="20" rx="5" fill="#475569"/>
+    <text x="808" y="565" fill="#cbd5e1" font-size="12.5">官方 0.1.9 step.exe（Bun）：923.8 ms</text>
+    <rect x="640" y="576" width="112" height="20" rx="5" fill="url(#barCustom)"/>
+    <text x="764" y="591" fill="#7dd3fc" font-size="12.5" font-weight="700">定制独立 Bundle：656.9 ms（快 28.9%）</text>
+
+    <text x="640" y="624" fill="#cbd5e1" font-size="13.5" font-weight="600">RPC get_state 启动（2 预热 + 5 轮，隔离目录）</text>
+    <rect x="640" y="634" width="318" height="20" rx="5" fill="#475569"/>
+    <text x="970" y="649" fill="#cbd5e1" font-size="12.5">apps/cli：3,210.2 ms</text>
+    <rect x="640" y="660" width="116" height="20" rx="5" fill="url(#barGreen)"/>
+    <text x="768" y="675" fill="#6ee7b7" font-size="12.5" font-weight="700">独立 Bundle：1,177.4 ms（快 2.73×）</text>
+
+    <text x="640" y="704" fill="#94a3b8" font-size="12">注：官方 step.exe 为 131 MB Bun 单文件二进制，源码 Bundle 运行于 Node 22。</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="52" y="756" fill="#cbd5e1" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="13.5" font-weight="700">零功能阉割承诺：</text>
+  <text x="172" y="756" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="13.5">全部优化不删减官方接口与能力，原始样本与复现命令详见 docs/performance.zh-CN.md。</text>
+</svg>

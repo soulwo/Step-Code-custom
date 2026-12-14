@@ -1,18 +1,19 @@
 # Verification evidence
 
-This page records the latest verified downstream state. It is a dated snapshot, not a replacement for the live CI badges or the checks required for future changes.
+**English** · [简体中文](verification.zh-CN.md)
+
+This page records the latest verified downstream state (rechecked **2026-12-14**). It is a dated snapshot, not a replacement for the live CI badges or the checks required for future changes.
 
 ## Current baseline
 
 - Downstream release: `0.1.9`
 - Upstream merge commit: `95bd2f0` (`Merge remote-tracking branch 'origin/main' (sync 0.1.9)`)
-- Security advisory patch commit: `07ca1a8` (`chore(deps): patch production security advisories`)
+- Security advisory patch commits: `07ca1a8` (18 → 0 vulns) & `52665d5` (`protobufjs` `7.6.5 → 7.6.6`, resolving `GHSA-vr58-973w-rrxh` and `GHSA-85hq-9rm8-3w8q` to 0 vulns including `low`)
 - CI runner alignment commit: `6a01931` (`ci: pin Ubuntu 24.04 LTS and Node 22 for sandbox smoke`)
-- Upstream baseline: `e1f1f19` (`fix(coding-agent): refresh dates without rewriting legacy prompts (#393)`)
-- Official release manifest: [`0.1.9`](https://static-openapi.stepfun.com/stepcode/0.1.9/manifest.json) (verified against the official Windows x64 package and SHA256 `22ab37640a09279f90e562da180fc245d893b51c5735f2f3799d1b460943d543`)
-- Branch relationship before this documentation commit: 30 downstream commits ahead, 0 upstream commits behind.
-- Main CI: [run 47888069509](https://github.com/soulwo/Step-Code-custom/actions/runs/47888069509)
-- Production dependency audit: [run 47886365765](https://github.com/soulwo/Step-Code-custom/actions/runs/47886365765)
+- Public upstream baseline: `e1f1f19` (`fix(coding-agent): refresh dates without rewriting legacy prompts (#393)`, 0 commits behind public `origin/main`)
+- Official release manifest note (2026-12-14): official `latest.json` published `0.2.0` on `2026-12-12T02:49:23.991Z` (Windows x64 SHA256 `9e5777f4af7c4e1e83d1e5d6a2b21b69042ebbf8e40ad17abf6d610122b1e333` verified; 162-line `--help` identical), but package diff confirms `0.2.0` includes code/docs not yet pushed to public `stepfun-ai/Step-Code` `main` (e.g., `docs/session-import.md`). Downstream stays honestly at `0.1.9` until public upstream publishes those commits.
+- Main CI: [run 47888069509](https://github.com/soulwo/Step-Code-custom/actions/runs/47888069509) & post-patch [run 49198047658](https://github.com/soulwo/Step-Code-custom/actions/runs/49198047658)
+- Production dependency audit (2026-12-14): [run 49198058597](https://github.com/soulwo/Step-Code-custom/actions/runs/49198058597) (0 vulnerabilities including `low`)
 
 ## Upstream behavior reviewed
 
@@ -70,7 +71,7 @@ After the 0.1.9 synchronization:
 | apps/cli | 769 passed |
 | Standalone bundle smoke | Passed (`METRIC startup_time_ms=4003.1`) |
 | Linux sandbox smoke (`ubuntu-24.04` / Node 22) | Passed: `allowedWrite=true`, `deniedWrite=true`, `deniedNetwork=true` |
-| Production `npm audit` (`47886365765`) | Passed (0 vulnerabilities) |
+| Production `npm audit` (`49198058597`, 2026-12-14) | Passed (0 vulnerabilities including `low`) |
 
 ## Boundaries and CI notes
 

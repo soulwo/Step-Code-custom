@@ -1,5 +1,7 @@
 # Performance verification & benchmarks
 
+**English** · [简体中文](performance.zh-CN.md)
+
 This guide documents measured, same-machine comparisons between upstream baseline policies and Step Code Custom defaults, together with reproducible profiling commands. Every optimization preserves upstream behavior and output parity and can be switched back to upstream defaults through `STEPCODE_CUSTOM_CONFIG`.
 
 ![Measured performance comparison](assets/performance-benchmark.svg)

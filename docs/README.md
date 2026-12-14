@@ -1,5 +1,7 @@
 # Step Code Custom documentation
 
+**English** · [简体中文](README.zh-CN.md)
+
 Use this index for current product and maintenance documentation. Historical research notes remain in the repository for context, but they do not define current behavior.
 
 ## Start here

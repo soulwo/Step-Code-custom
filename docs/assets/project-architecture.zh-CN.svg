@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">Step Code Custom 分层架构与独立定制层</title>
+  <desc id="desc">展示 Step Code Custom 上游单向分层架构、packages/custom 双入口隔离层及最小接入点设计。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1120"/>
+      <stop offset="0.55" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="cardBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#172554"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cardPurple" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e1065"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrowPurple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#c084fc"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="800" rx="28" fill="url(#bg)"/>
+  <circle cx="1090" cy="110" r="210" fill="#6366f1" opacity="0.10"/>
+  <circle cx="110" cy="700" r="220" fill="#2563eb" opacity="0.10"/>
+
+  <!-- Header -->
+  <text x="56" y="66" fill="#f8fafc" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="30" font-weight="700">上游标准主链路 · 独立隔离定制层</text>
+  <text x="56" y="98" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="15.5">完整保留上游运行架构，全仓 1,355 个源码文件仅通过 18 个薄接入点连接 packages/custom。</text>
+  <rect x="978" y="40" width="166" height="34" rx="17" fill="#1e293b" stroke="#475569"/>
+  <text x="1061" y="62" text-anchor="middle" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">v0.1.9 · e1f1f19</text>
+
+  <!-- Main Upstream Layer Row -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="56" y="138" width="232" height="152" rx="16" fill="url(#cardBlue)" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="74" y="168" fill="#60a5fa" font-size="12.5" font-weight="700">应用宿主层</text>
+    <text x="74" y="198" fill="#ffffff" font-family="Cascadia Code, Consolas, monospace" font-size="17" font-weight="700">apps/cli</text>
+    <text x="74" y="226" fill="#cbd5e1" font-size="13">参数解析 · TUI · RPC · SDK</text>
+    <text x="74" y="250" fill="#93c5fd" font-size="12.5">+ async 入口包装 · 启动加载配置</text>
+    <text x="74" y="270" fill="#93c5fd" font-size="12.5">+ 按规则选择性过滤 Warning</text>
+
+    <rect x="326" y="138" width="286" height="152" rx="16" fill="url(#cardBlue)" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="344" y="168" fill="#60a5fa" font-size="12.5" font-weight="700">编码产品核心层</text>
+    <text x="344" y="198" fill="#ffffff" font-family="Cascadia Code, Consolas, monospace" font-size="17" font-weight="700">packages/coding-agent</text>
+    <text x="344" y="226" fill="#cbd5e1" font-size="13">会话 · 工具 · 权限 · MCP · 子代理</text>
+    <text x="344" y="250" fill="#93c5fd" font-size="12.5">+ 原子写保留权限 · 跨根会话判定</text>
+    <text x="344" y="270" fill="#93c5fd" font-size="12.5">+ 有界 I/O · 目录 TTL · Win Glob 修复</text>
+
+    <rect x="650" y="138" width="230" height="152" rx="16" fill="url(#cardBlue)" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="668" y="168" fill="#60a5fa" font-size="12.5" font-weight="700">通用代理引擎</text>
+    <text x="668" y="198" fill="#ffffff" font-family="Cascadia Code, Consolas, monospace" font-size="16" font-weight="700">packages/agent-core</text>
+    <text x="668" y="226" fill="#cbd5e1" font-size="13">Agent Loop · 工具执行与错误处理</text>
+    <text x="668" y="250" fill="#94a3b8" font-size="12.5">核心循环零改动</text>
+    <text x="668" y="270" fill="#94a3b8" font-size="12.5">100% 沿用上游原始语义</text>
+
+    <rect x="918" y="138" width="226" height="152" rx="16" fill="url(#cardBlue)" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="936" y="168" fill="#60a5fa" font-size="12.5" font-weight="700">模型与协议适配层</text>
+    <text x="936" y="198" fill="#ffffff" font-family="Cascadia Code, Consolas, monospace" font-size="16" font-weight="700">packages/providers</text>
+    <text x="936" y="226" fill="#cbd5e1" font-size="13">Step · OpenAI · Anthropic</text>
+    <text x="936" y="250" fill="#93c5fd" font-size="12.5">+ 流式中间预览节流</text>
+    <text x="936" y="270" fill="#93c5fd" font-size="12.5">+ 结束块严格走官方完整校验</text>
+
+    <line x1="288" y1="214" x2="318" y2="214" stroke="#60a5fa" stroke-width="2.6" marker-end="url(#arrowBlue)"/>
+    <line x1="612" y1="214" x2="642" y2="214" stroke="#60a5fa" stroke-width="2.6" marker-end="url(#arrowBlue)"/>
+    <line x1="880" y1="214" x2="910" y2="214" stroke="#60a5fa" stroke-width="2.6" marker-end="url(#arrowBlue)"/>
+  </g>
+
+  <!-- Adapter connector lane -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <path d="M172 360 V298" fill="none" stroke="#c084fc" stroke-width="2.4" stroke-dasharray="6 5" marker-end="url(#arrowPurple)"/>
+    <path d="M469 360 V298" fill="none" stroke="#c084fc" stroke-width="2.4" stroke-dasharray="6 5" marker-end="url(#arrowPurple)"/>
+    <path d="M1031 360 V298" fill="none" stroke="#c084fc" stroke-width="2.4" stroke-dasharray="6 5" marker-end="url(#arrowPurple)"/>
+    <text x="188" y="334" fill="#d8b4fe" font-size="13">CLI 启动配置接入</text>
+    <text x="485" y="334" fill="#d8b4fe" font-size="13">I/O 限流、原子写与目录 TTL 接入</text>
+    <text x="866" y="334" fill="#d8b4fe" font-size="13">流式解析限频接入</text>
+  </g>
+
+  <!-- Isolated Customization Layer -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="56" y="360" width="1088" height="222" rx="18" fill="url(#cardPurple)" stroke="#a855f7" stroke-width="2"/>
+    <text x="84" y="396" fill="#d8b4fe" font-size="13" font-weight="700">独立本地定制层（零核心逻辑复制 · 可一键恢复原生行为）</text>
+    <text x="84" y="430" fill="#ffffff" font-family="Cascadia Code, Consolas, monospace" font-size="22" font-weight="700">packages/custom</text>
+    <text x="330" y="429" fill="#c4b5fd" font-size="14">通过 STEPCODE_CUSTOM_CONFIG JSON 或 configureCustom() 统一管理参数</text>
+
+    <!-- Sub-card 1 -->
+    <rect x="84" y="452" width="496" height="108" rx="12" fill="#3b1772" stroke="#9333ea" stroke-opacity="0.65"/>
+    <text x="106" y="480" fill="#f3e8ff" font-family="Cascadia Code, Consolas, monospace" font-size="15.5" font-weight="700">@step-harness/custom</text>
+    <text x="330" y="480" fill="#d8b4fe" font-size="13.5" font-weight="600">（浏览器安全入口）</text>
+    <text x="106" y="506" fill="#ddd6fe" font-size="13.5">• 流式 JSON 中间解析调度器（默认 24ms / 128 字符）</text>
+    <text x="106" y="528" fill="#ddd6fe" font-size="13.5">• 有界并发工作池（findStat=32，sessionScan=8）</text>
+    <text x="106" y="548" fill="#c4b5fd" font-size="13">• 模型目录 TTL 新鲜度判定（300,000ms）与配置严格校验</text>
+
+    <!-- Sub-card 2 -->
+    <rect x="606" y="452" width="510" height="108" rx="12" fill="#3b1772" stroke="#9333ea" stroke-opacity="0.65"/>
+    <text x="628" y="480" fill="#f3e8ff" font-family="Cascadia Code, Consolas, monospace" font-size="15.5" font-weight="700">@step-harness/custom/node</text>
+    <text x="896" y="480" fill="#d8b4fe" font-size="13.5" font-weight="600">（Node 专用入口）</text>
+    <text x="628" y="506" fill="#ddd6fe" font-size="13.5">• 同目录临时文件 + fsync + 原子重命名（继承权限与 umask）</text>
+    <text x="628" y="528" fill="#ddd6fe" font-size="13.5">• 选择性 Warning 过滤器（默认仅屏蔽 ["SQLite"]）</text>
+    <text x="628" y="548" fill="#c4b5fd" font-size="13">• 启动时自动加载 STEPCODE_CUSTOM_CONFIG 配置文件</text>
+  </g>
+
+  <!-- Shared Packages Row -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="56" y="608" width="1088" height="62" rx="12" fill="#111c36" stroke="#334155" stroke-width="1.2"/>
+    <text x="78" y="644" fill="#94a3b8" font-size="13" font-weight="700">共享基础包层</text>
+
+    <rect x="242" y="622" width="146" height="34" rx="8" fill="#1e293b" stroke="#475569"/>
+    <text x="315" y="644" text-anchor="middle" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">packages/tui</text>
+
+    <rect x="404" y="622" width="160" height="34" rx="8" fill="#1e293b" stroke="#475569"/>
+    <text x="484" y="644" text-anchor="middle" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">packages/config</text>
+
+    <rect x="580" y="622" width="180" height="34" rx="8" fill="#1e293b" stroke="#475569"/>
+    <text x="670" y="644" text-anchor="middle" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">packages/contracts</text>
+
+    <rect x="776" y="622" width="176" height="34" rx="8" fill="#1e293b" stroke="#475569"/>
+    <text x="864" y="644" text-anchor="middle" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">packages/telemetry</text>
+
+    <rect x="968" y="622" width="158" height="34" rx="8" fill="#1e293b" stroke="#475569"/>
+    <text x="1047" y="644" text-anchor="middle" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="13.5">lark-adapter</text>
+  </g>
+
+  <!-- Sync Pipeline Footer -->
+  <g font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif">
+    <rect x="56" y="690" width="1088" height="60" rx="14" fill="#111c36" stroke="#334155" stroke-width="1.3"/>
+    <text x="84" y="726" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="14.5">origin: stepfun-ai/Step-Code</text>
+    <text x="392" y="726" fill="#60a5fa" font-size="14.5" font-weight="600">── 持续合并与全量验证（check + build + CI）──▶</text>
+    <text x="842" y="726" fill="#e9d5ff" font-family="Cascadia Code, Consolas, monospace" font-size="14.5">custom: soulwo/Step-Code-custom</text>
+  </g>
+
+  <text x="56" y="778" fill="#64748b" font-family="Microsoft YaHei, PingFang SC, Segoe UI, sans-serif" font-size="12.5">包依赖方向与浏览器边界由 check:layer-direction、check:browser-smoke 与 check:workspace-registry 在 CI 中强制守卫。</text>
+</svg>

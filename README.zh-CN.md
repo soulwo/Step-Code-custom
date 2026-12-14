@@ -24,7 +24,7 @@
   <a href="#项目架构与隔离设计">架构设计</a> ·
   <a href="#安装与运行">安装运行</a> ·
   <a href="#自定义配置与一键还原">自定义配置</a> ·
-  <a href="docs/README.md">文档索引</a>
+  <a href="docs/README.zh-CN.md">中文文档索引</a>
 </p>
 
 ---
@@ -49,16 +49,16 @@
 | **文件与会话 I/O** | `find_files` 最多 5000 路无界并发 `stat`；会话目录无界并发 | 有界 worker pool：`findStatConcurrency = 32`，`sessionScanConcurrency = 8` | **排序结果逐条一致**；并发上限可自由调大 |
 | **状态文件写入** | 直接覆盖写入 | 同目录临时文件 + `fsync` + 原子重命名，保留原文件 POSIX 权限并正确处理 `umask` | 防止异常中断截断 `auth.json` / 会话 JSONL / 外部配置 |
 | **独立 Bundle 与跨平台** | ESM/CJS 混用导致独立 bundle 无法启动；Windows 反斜杠绝对 glob 失效 | 修复 Node 22 自包含独立 bundle；修复 Windows 绝对 glob、会话迁移 `basename`、`search_web` 规范凭据路径与跨根会话目录判定 | 独立 bundle 可脱离源码树运行，并通过 CI 实测 |
-| **生产依赖安全** | 依赖旧补丁存在已披露公告 | 升级 MCP SDK / `cross-spawn` / `minimatch` / `ws` / `node-forge` / `hono` 等补丁版 | 工作区与 sandbox 独立锁审计均为 **0 漏洞** |
+| **生产依赖安全** | 依赖旧补丁存在已披露公告 | 升级 MCP SDK / `cross-spawn` / `minimatch` / `ws` / `node-forge` / `hono` / `protobufjs 7.6.6` 等补丁版 | 工作区（含 low 级）与 sandbox 独立锁审计均为 **0 漏洞** |
 
 ---
 
 ## 实测性能对比
 
-以下数据均为 **2026-12-08 同机同条件实测**（Windows 11 x64 · Intel Core i5-12400F · 15.8 GB RAM · Node.js v22.19.0 · pnpm 9.15.9 · 基线 `2efc6a9` / 上游 `e1f1f19`），并全部完成输出一致性校验。原始样本与复现步骤见 [性能验证与实测报告](docs/performance.md)。
+以下数据均为 **同机同条件实测**（Windows 11 x64 · Intel Core i5-12400F · 15.8 GB RAM · Node.js v22.19.0 · pnpm 9.15.9 · 上游 `e1f1f19`，2026-12-14 安全补丁后复测稳定），并全部完成输出一致性校验。原始样本与复现步骤见 [性能验证与实测报告（中文）](docs/performance.zh-CN.md)。
 
 <p align="center">
-  <img src="docs/assets/performance-benchmark.svg" alt="Step Code Custom 0.1.9 同机实测性能对比图" width="1000">
+  <img src="docs/assets/performance-benchmark.zh-CN.svg" alt="Step Code Custom 0.1.9 中文同机实测性能对比图" width="1000">
 </p>
 
 | 实测项目 | 官方基线表现 | Step Code Custom 表现 | 实测收益与一致性结论 |
@@ -75,7 +75,7 @@
 ## 终端展示
 
 <p align="center">
-  <img src="docs/assets/terminal-demo.svg" alt="Step Code Custom 0.1.9 真实终端输出参考" width="1000">
+  <img src="docs/assets/terminal-demo.zh-CN.svg" alt="Step Code Custom 0.1.9 中文真实终端输出参考" width="1000">
 </p>
 
 终端图基于 `0.1.9` 独立 bundle 的真实 `--version`、`config check` 与 `--help` 输出制作（完整 162 行帮助经实测与官方 `0.1.9` 二进制逐字一致）。在源码目录运行 `pnpm step --help` 可查看全部命令与选项。
@@ -98,10 +98,10 @@
 ## 项目架构与隔离设计
 
 <p align="center">
-  <img src="docs/assets/project-architecture.svg" alt="Step Code Custom 分层架构与独立定制层" width="1000">
+  <img src="docs/assets/project-architecture.zh-CN.svg" alt="Step Code Custom 中文分层架构与独立定制层" width="1000">
 </p>
 
-上游主链路保持 `apps/cli → packages/coding-agent → packages/agent-core → packages/providers` 及共享基础包（`tui`、`config`、`contracts`、`telemetry`、`lark-adapter`）的清晰单向依赖；所有本地增强均封装在 `packages/custom` 中，通过 `check:layer-direction`、`check:browser-smoke` 与 `check:workspace-registry` 在 CI 中强制守卫边界。详见[定制指南](docs/customization.md)。
+上游主链路保持 `apps/cli → packages/coding-agent → packages/agent-core → packages/providers` 及共享基础包（`tui`、`config`、`contracts`、`telemetry`、`lark-adapter`）的清晰单向依赖；所有本地增强均封装在 `packages/custom` 中，通过 `check:layer-direction`、`check:browser-smoke` 与 `check:workspace-registry` 在 CI 中强制守卫边界。详见[定制指南（中文）](docs/customization.zh-CN.md)。
 
 ---
 
@@ -190,24 +190,25 @@ triggerRatio = 0.90         # 0.50 ~ 0.95，支持按模型覆盖
 provider = "auto"           # auto | step | exa | firecrawl | parallel | tavily | tinyfish | off
 ```
 
-完整字段说明见 [定制指南](docs/customization.md)、[自适应上下文管理](docs/context-management.md) 与 [Step 配置文件参考](docs/step-configuration.md)。
+完整字段说明见 [定制指南（中文）](docs/customization.zh-CN.md)、[自适应上下文管理](docs/context-management.md) 与 [Step 配置文件参考](docs/step-configuration.md)。
 
 ---
 
 ## 上游同步、验证与安全
 
 - **上游同步**：`origin` 跟踪 `stepfun-ai/Step-Code`，`custom` 指向私有仓库 `soulwo/Step-Code-custom`。完整合并步骤、冲突清单与回退分支规范见 [上游同步指南](docs/upstream-sync.md)。
-- **最新验证状态**：
-  - 当前版本 **`0.1.9`**（上游基线 `e1f1f19`），主 CI 全绿通过：`coding-agent` **5,909**、`apps/cli` **769**、`agent-core` **593**、`providers` **532**、`lark-adapter` **43**、`scripts` **37**、`telemetry` **15**、`config` **12**、`custom` **6**、`contracts` **5**、`tui` 全通过，独立 bundle smoke 与 Ubuntu 24.04 Linux sandbox 三项隔离断言全通过。
-  - 生产依赖安全审计（`pnpm audit --prod --audit-level moderate`）与 sandbox 独立锁审计均为 **0 漏洞**。
-  - 详细验证记录、云端运行链接与平台未覆盖边界见 [验证证据](docs/verification.md) 与 [0.1.9 同步说明](docs/release-0.1.9.md)。
+- **最新验证状态（2026-12-14 核验）**：
+  - 当前版本 **`0.1.9`**（完整同步公开上游 `origin/main` `e1f1f19`，落后 0 提交；官方已发布 `0.2.0` 二进制包，其新增代码如离线会话导入尚未同步至公开 `main`，本仓库坚持不虚标版本号，待公开源码同步后立即合入升级）。
+  - 主 CI 全绿通过：`coding-agent` **5,909**、`apps/cli` **769**、`agent-core` **593**、`providers` **532**、`lark-adapter` **43**、`scripts` **37**、`telemetry` **15**、`config` **12**、`custom` **6**、`contracts` **5**、`tui` 全通过，独立 bundle smoke 与 Ubuntu 24.04 Linux sandbox 三项隔离断言全通过。
+  - 2026-12-14 已将 `protobufjs` 升级至 `7.6.6`（`52665d5`），工作区生产依赖审计（含 `low` 级）与 sandbox 独立锁审计均为 **0 漏洞**，云端 `npm audit` 全绿。
+  - 详细验证记录、云端运行链接与平台未覆盖边界见 [验证证据（中文）](docs/verification.zh-CN.md) 与 [0.1.9 同步说明](docs/release-0.1.9.md)。
 
 ---
 
 ## 文档索引
 
-- [文档总目录](docs/README.md) · [定制指南](docs/customization.md) · [定制包契约](packages/custom/README.md)
-- [性能验证与实测报告](docs/performance.md) · [验证证据](docs/verification.md) · [0.1.9 同步说明](docs/release-0.1.9.md) · [0.1.7 同步说明](docs/release-0.1.7.md)
+- [中文文档总目录](docs/README.zh-CN.md)（[English Docs](docs/README.md)） · [定制指南（中文）](docs/customization.zh-CN.md) · [定制包契约](packages/custom/README.md)
+- [性能验证与实测报告（中文）](docs/performance.zh-CN.md) · [验证证据（中文）](docs/verification.zh-CN.md) · [0.1.9 同步说明](docs/release-0.1.9.md) · [0.1.7 同步说明](docs/release-0.1.7.md)
 - [自适应上下文管理](docs/context-management.md) · [Step 配置文件参考](docs/step-configuration.md) · [上游同步指南](docs/upstream-sync.md)
 - [故障排查](docs/troubleshooting.md) · [开发指南](docs/development.md) · [测试指南](docs/testing.md) · [贡献指南](contribute.md) · [安全政策](SECURITY.md)
 

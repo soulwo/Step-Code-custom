@@ -1,5 +1,7 @@
 # Customization guide
 
+**English** · [简体中文](customization.zh-CN.md)
+
 Step Code Custom keeps local policy in `packages/custom`. Upstream modules retain 100% of their existing workflows and call this package through thin adapters. This keeps upstream merges clean, avoids duplicating core logic, and gives every tuning knob a single reversible configuration entry point.
 
 ![Step Code Custom architecture](assets/project-architecture.svg)
