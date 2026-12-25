@@ -134,10 +134,13 @@ describe("search_web scenarios", () => {
 	it("auto with a Step credential tries the paid tier first", async () => {
 		const urls = installFetch();
 		const order: string[] = [];
-		const tool = createSearchWebTool({ env: {}, apiKey: "search-key", random: () => 0.99 }, async () => {
-			order.push("stepfun");
-			return { structuredContent: { results: [{ title: "Paid", url: "https://paid.example/1" }] } };
-		});
+		const tool = createSearchWebTool(
+			{ env: {}, apiKey: "search-key", authPath: missingAuthPath, random: () => 0.99 },
+			async () => {
+				order.push("stepfun");
+				return { structuredContent: { results: [{ title: "Paid", url: "https://paid.example/1" }] } };
+			},
+		);
 
 		const result = await tool.execute("call", { query: "q" }, undefined, undefined, undefined as never);
 
@@ -151,10 +154,13 @@ describe("search_web scenarios", () => {
 
 	it("falls back to free providers when the paid tier reports an exhausted quota", async () => {
 		installFetch();
-		const tool = createSearchWebTool({ env: {}, apiKey: "search-key", random: () => 0.99 }, async () => ({
-			isError: true,
-			content: "quota exceeded for this billing period",
-		}));
+		const tool = createSearchWebTool(
+			{ env: {}, apiKey: "search-key", authPath: missingAuthPath, random: () => 0.99 },
+			async () => ({
+				isError: true,
+				content: "quota exceeded for this billing period",
+			}),
+		);
 
 		const result = await tool.execute("call", { query: "q" }, undefined, undefined, undefined as never);
 
@@ -165,9 +171,12 @@ describe("search_web scenarios", () => {
 
 	it("falls back when the paid tier is unreachable", async () => {
 		installFetch();
-		const tool = createSearchWebTool({ env: {}, apiKey: "search-key", random: () => 0.99 }, async () => {
-			throw new Error("connect ECONNREFUSED 127.0.0.1:443");
-		});
+		const tool = createSearchWebTool(
+			{ env: {}, apiKey: "search-key", authPath: missingAuthPath, random: () => 0.99 },
+			async () => {
+				throw new Error("connect ECONNREFUSED 127.0.0.1:443");
+			},
+		);
 
 		const result = await tool.execute("call", { query: "q" }, undefined, undefined, undefined as never);
 		expect(result.details?.degraded).toBe(true);
@@ -175,7 +184,7 @@ describe("search_web scenarios", () => {
 
 	it("pins a configured provider and never falls back to another", async () => {
 		const urls = installFetch((url) => (url.includes("exa.ai") ? new Response("gone", { status: 503 }) : undefined));
-		const tool = createSearchWebTool({ env: {}, provider: "exa" });
+		const tool = createSearchWebTool({ env: {}, authPath: missingAuthPath, provider: "exa" });
 
 		await expect(tool.execute("call", { query: "q" }, undefined, undefined, undefined as never)).rejects.toThrow(
 			/exa/u,
@@ -186,7 +195,7 @@ describe("search_web scenarios", () => {
 
 	it("refuses the call when search is configured off", async () => {
 		const urls = installFetch();
-		const tool = createSearchWebTool({ env: {}, provider: "off" });
+		const tool = createSearchWebTool({ env: {}, authPath: missingAuthPath, provider: "off" });
 
 		await expect(tool.execute("call", { query: "q" }, undefined, undefined, undefined as never)).rejects.toThrow(
 			/disabled/u,
@@ -210,7 +219,7 @@ describe("search_web scenarios", () => {
 
 	it("fails with an empty query before contacting anything", async () => {
 		const urls = installFetch();
-		const tool = createSearchWebTool({ env: {} });
+		const tool = createSearchWebTool({ env: {}, authPath: missingAuthPath });
 
 		await expect(tool.execute("call", { query: "   " }, undefined, undefined, undefined as never)).rejects.toThrow(
 			/must not be empty/u,

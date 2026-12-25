@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { atomicWriteFileSync } from "@step-harness/custom/node";
-import type { AnthropicMessagesCompat, Api } from "@step-harness/providers";
+import { type AnthropicMessagesCompat, type Api, normalizeModelInput } from "@step-harness/providers";
 import lockfile from "proper-lockfile";
 import type { ExtensionAPI, InlineExtension, ProviderConfig, ProviderModelConfig } from "../core/extensions/types.ts";
 import { normalizeProviderBaseUrl } from "../core/provider-base-url.ts";
@@ -22,6 +22,7 @@ import {
 	invalidSubagentMaxConcurrencyMessage,
 	isValidSubagentBackgroundTimeout,
 	isValidSubagentMaxConcurrency,
+	normalizeStepToolSearchMode,
 	resetLegacyPermissionSettings,
 	type StepSettings,
 	type StepSettingsManager,
@@ -156,6 +157,7 @@ export function decorateStepCodeSettingsManager(
 		"setStepNonInteractiveApproval",
 		"getStepAutoResume",
 		"setStepAutoResume",
+		"applyStepOverrides",
 		"reload",
 		"drainErrors",
 	]);
@@ -180,6 +182,7 @@ class StepCodeSettingsAuthority {
 	private defaultProvider: string | undefined;
 	private defaultModel: string | undefined;
 	private settings: StepSettings;
+	private readonly overrides: Partial<StepSettings> = {};
 	/** Load-time diagnostics for values this authority ignored, drained by the host. */
 	private readonly loadErrors: SettingsError[] = [];
 
@@ -228,7 +231,12 @@ class StepCodeSettingsAuthority {
 	}
 
 	getStepSettings(): StepSettings {
-		return structuredClone(this.settings);
+		return structuredClone({ ...this.settings, ...this.overrides });
+	}
+
+	applyStepOverrides(patch: Partial<StepSettings>): void {
+		validateStepSettings(patch);
+		Object.assign(this.overrides, patch);
 	}
 
 	getStepGlobalSettings(): StepSettings {
@@ -366,7 +374,13 @@ function readStepCodeSettings(root: JsonObject, report?: (error: Error) => void)
 	const fullAccessAcknowledged = readBoolean(approval?.fullAccessAcknowledged);
 	const feedback = asObject(root.feedback);
 	const feedbackEnabled = readBoolean(feedback?.enabled);
-	const repeatToolCallGuard = readBoolean(asObject(root.tools)?.repeatCallGuard);
+	const tools = asObject(root.tools);
+	const repeatToolCallGuard = readBoolean(tools?.repeatCallGuard);
+	const repeatReasoningGuard = readBoolean(tools?.repeatReasoningGuard);
+	const repeatSingleTurnGuard = readBoolean(tools?.repeatSingleTurnGuard);
+	const toolSearchMode = normalizeStepToolSearchMode(
+		tools?.toolSearchMode ?? tools?.tool_search_mode ?? root.toolSearchMode ?? root.tool_search_mode,
+	);
 	const subagent = asObject(root.subagent);
 	const subagentBackground = readBoolean(subagent?.background);
 	const subagentTimeout = subagent?.backgroundTimeoutSeconds;
@@ -387,6 +401,9 @@ function readStepCodeSettings(root: JsonObject, report?: (error: Error) => void)
 		...(fullAccessAcknowledged !== undefined ? { fullAccessAcknowledged } : {}),
 		...(feedbackEnabled !== undefined ? { feedbackEnabled } : {}),
 		...(repeatToolCallGuard !== undefined ? { repeatToolCallGuard } : {}),
+		...(repeatReasoningGuard !== undefined ? { repeatReasoningGuard } : {}),
+		...(repeatSingleTurnGuard !== undefined ? { repeatSingleTurnGuard } : {}),
+		...(toolSearchMode !== undefined ? { toolSearchMode } : {}),
 		...(subagentBackground !== undefined ? { subagentBackground } : {}),
 		...(isValidSubagentBackgroundTimeout(subagentTimeout)
 			? { subagentBackgroundTimeoutSeconds: subagentTimeout }
@@ -407,6 +424,9 @@ function writeStepCodeSettings(root: Record<string, unknown>, patch: Partial<Ste
 	writeOptionalField(approval, "fullAccessAcknowledged", patch, "fullAccessAcknowledged");
 	tools.approval = approval;
 	writeOptionalField(tools, "repeatCallGuard", patch, "repeatToolCallGuard");
+	writeOptionalField(tools, "repeatReasoningGuard", patch, "repeatReasoningGuard");
+	writeOptionalField(tools, "repeatSingleTurnGuard", patch, "repeatSingleTurnGuard");
+	writeOptionalField(tools, "toolSearchMode", patch, "toolSearchMode");
 	root.tools = tools;
 	if (Object.hasOwn(patch, "feedbackEnabled")) {
 		const feedback = asMutableObject(root.feedback) ?? {};
@@ -458,6 +478,23 @@ function validateStepSettings(settings: Partial<StepSettings>): void {
 	}
 	if (settings.fullAccessAcknowledged !== undefined && typeof settings.fullAccessAcknowledged !== "boolean") {
 		throw new Error(`Invalid Step fullAccessAcknowledged setting: ${String(settings.fullAccessAcknowledged)}`);
+	}
+	if (settings.repeatToolCallGuard !== undefined && typeof settings.repeatToolCallGuard !== "boolean") {
+		throw new Error(`Invalid Step repeatToolCallGuard setting: ${String(settings.repeatToolCallGuard)}`);
+	}
+	if (settings.repeatReasoningGuard !== undefined && typeof settings.repeatReasoningGuard !== "boolean") {
+		throw new Error(`Invalid Step repeatReasoningGuard setting: ${String(settings.repeatReasoningGuard)}`);
+	}
+	if (settings.repeatSingleTurnGuard !== undefined && typeof settings.repeatSingleTurnGuard !== "boolean") {
+		throw new Error(`Invalid Step repeatSingleTurnGuard setting: ${String(settings.repeatSingleTurnGuard)}`);
+	}
+	if (
+		settings.toolSearchMode !== undefined &&
+		normalizeStepToolSearchMode(settings.toolSearchMode) !== settings.toolSearchMode
+	) {
+		throw new Error(
+			`Invalid Step toolSearchMode setting: ${String(settings.toolSearchMode)} (expected off, auto, local, or native)`,
+		);
 	}
 	if (settings.subagentBackground !== undefined && typeof settings.subagentBackground !== "boolean") {
 		throw new Error(`Invalid Step subagentBackground setting: ${String(settings.subagentBackground)}`);
@@ -647,7 +684,10 @@ function normalizeModel(
 		readPositiveNumber(model.maxTokens) ??
 		readPositiveNumber(tokens?.maxOutput) ??
 		DEFAULT_MAX_TOKENS;
-	const input = readInputTypes(model.input, model.supportsVision);
+	// Unknown capability must not claim image support. Vision models opt in with
+	// `input`, `supportsVision: true`, or `enable_vision_input: true`; request
+	// projection handles older history.
+	const input = normalizeModelInput(model.input, model.supportsVision ?? model.enable_vision_input);
 	const cost = readCost(model.cost);
 	const name = readString(model.name) ?? alias ?? wireModel;
 	const baseUrl = normalizeBaseUrl(sharedBaseUrl ?? readString(model.baseUrl) ?? readString(provider.baseUrl), api);
@@ -715,10 +755,16 @@ function normalizeApi(value: string | undefined): Api | undefined {
 		"claude-native": "anthropic-messages",
 		anthropic: "anthropic-messages",
 		"claude-messages": "anthropic-messages",
+		gemini: "google-generative-ai",
+		google: "google-generative-ai",
+		"google-generative": "google-generative-ai",
 	};
 	return (
 		aliases[normalized] ??
-		(normalized === "openai-completions" || normalized === "openai-responses" || normalized === "anthropic-messages"
+		(normalized === "openai-completions" ||
+		normalized === "openai-responses" ||
+		normalized === "anthropic-messages" ||
+		normalized === "google-generative-ai"
 			? normalized
 			: undefined)
 	);
@@ -766,18 +812,6 @@ function readStringRecord(value: unknown): Record<string, string> | undefined {
 	if (!object) return undefined;
 	const entries = Object.entries(object).filter((entry): entry is [string, string] => typeof entry[1] === "string");
 	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-}
-
-function readInputTypes(value: unknown, supportsVision: unknown): ("text" | "image")[] {
-	// StepCode's managed catalog omits capability metadata for most models, so a
-	// missing `input`/`supportsVision` used to register vision-capable models as
-	// text-only and the read tool dropped every image. Mirror hasReasoning: honor
-	// an explicit opt-out, but default an omitted capability to enabled.
-	const input = Array.isArray(value)
-		? value.filter((entry): entry is "text" | "image" => entry === "text" || entry === "image")
-		: [];
-	if (input.length > 0) return [...new Set(input)];
-	return supportsVision === false ? ["text"] : ["text", "image"];
 }
 
 function readCost(value: unknown): ProviderModelConfig["cost"] {

@@ -1,13 +1,14 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSearchCooldowns } from "../src/step/search/scheduler.ts";
 import {
 	createSearchWebTool,
 	resolveSearchWebApiKey,
 	resolveSearchWebServerUrl,
 	type SearchWebInvocation,
+	stepSearchWebUrl,
 } from "../src/step/search-web-tool.ts";
 
 function text(result: { content: Array<{ type: string; text?: string }> }): string {
@@ -22,6 +23,7 @@ describe("Step search_web tool", () => {
 		// Cooldowns are process-wide so a new session does not repeat a call that
 		// already failed; tests need a clean slate per case.
 		resetSearchCooldowns();
+		vi.stubEnv("STEP_CLIENT", "custom-client");
 	});
 
 	it("resolves endpoint origins and preserves explicit paths", () => {
@@ -184,7 +186,7 @@ describe("Step search_web tool", () => {
 			serverUrl: "https://search.example.com/v1/mcp/web_search/mcp",
 			toolName: "web_search",
 			arguments: { query: "current information", n: 10 },
-			headers: { Authorization: "Bearer search-key" },
+			headers: { Authorization: "Bearer search-key", "x-step-client": "custom-client" },
 		});
 		expect(text(result)).toContain("[Example result](https://example.com)");
 		expect(text(result)).toContain("short snippet");
@@ -386,7 +388,115 @@ describe("Step search_web tool", () => {
 		}
 	});
 
+	it.each([
+		["cn", "plan", "https://api.stepfun.com/step_plan/v1/mcp/web_search/mcp"],
+		["global", "plan", "https://api.stepfun.ai/step_plan/v1/mcp/web_search/mcp"],
+		["cn", "apikey", "https://api.stepfun.com/v1/mcp/web_search/mcp"],
+		["global", "apikey", "https://api.stepfun.ai/v1/mcp/web_search/mcp"],
+	] as const)("defaults to the production %s %s search URL without overrides", (region, mode, expected) => {
+		expect(stepSearchWebUrl(region, mode, {})).toBe(expected);
+	});
+
+	it("uses injected search URLs without requiring an environment marker and keeps explicit overrides", () => {
+		const env = {
+			STEPCODE_SEARCH_WEB_CN_PLAN_URL: "https://custom-api.test.com/step_plan/v1/mcp/web_search/mcp",
+			STEPCODE_SEARCH_WEB_CN_APIKEY_URL: "https://custom-api.test.com/v1/mcp/web_search/mcp",
+			STEPCODE_SEARCH_WEB_OVERSEA_PLAN_URL: "https://custom-api-global.test.com/step_plan/v1/mcp/web_search/mcp",
+			STEPCODE_SEARCH_WEB_OVERSEA_APIKEY_URL: "https://custom-api-global.test.com/v1/mcp/web_search/mcp",
+		};
+		expect(stepSearchWebUrl("cn", "plan", env)).toBe("https://custom-api.test.com/step_plan/v1/mcp/web_search/mcp");
+		expect(stepSearchWebUrl("cn", "apikey", env)).toBe("https://custom-api.test.com/v1/mcp/web_search/mcp");
+		expect(stepSearchWebUrl("global", "plan", env)).toBe(
+			"https://custom-api-global.test.com/step_plan/v1/mcp/web_search/mcp",
+		);
+		expect(stepSearchWebUrl("global", "apikey", env)).toBe(
+			"https://custom-api-global.test.com/v1/mcp/web_search/mcp",
+		);
+		expect(resolveSearchWebServerUrl(undefined, env, "step_plan_oversea")).toBe(
+			stepSearchWebUrl("global", "plan", env),
+		);
+		expect(
+			resolveSearchWebServerUrl(
+				undefined,
+				{ ...env, STEPCODE_SEARCH_WEB_MCP_URL: "https://search.test.com" },
+				"step_plan",
+			),
+		).toBe("https://search.test.com/step_plan/v1/mcp/web_search/mcp");
+	});
+
+	it("route is read at execute time and overrides url and key", async () => {
+		const calls: SearchWebInvocation[] = [];
+		const firstUrl = "https://first.test.com/search/mcp";
+		const secondUrl = "https://second.test.com/search/mcp";
+		let current: { url: string; apiKey: string } = { url: firstUrl, apiKey: "k1" };
+		const tool = createSearchWebTool(
+			{
+				url: "https://static.example.com/x/mcp",
+				apiKey: "static-key",
+				env: {},
+				provider: "step",
+				route: () => current,
+			},
+			async (input) => {
+				calls.push(input);
+				return { structuredContent: { results: [] } };
+			},
+		);
+
+		await tool.execute("route-1", { query: "q" }, undefined, undefined, undefined as never);
+		current = { url: secondUrl, apiKey: "k2" };
+		await tool.execute("route-2", { query: "q" }, undefined, undefined, undefined as never);
+
+		expect(calls[0]?.serverUrl).toBe(firstUrl);
+		expect(calls[0]?.headers).toMatchObject({ Authorization: "Bearer k1" });
+		expect(calls[1]?.serverUrl).toBe(secondUrl);
+		expect(calls[1]?.headers).toMatchObject({ Authorization: "Bearer k2" });
+	});
+
+	it("a null route means no Step credential, even with a stored or static key", async () => {
+		let stepCalls = 0;
+		const tool = createSearchWebTool(
+			{ apiKey: "static-key", env: { STEPCODE_SEARCH_API_KEY: "env-key" }, provider: "step", route: () => null },
+			async () => {
+				stepCalls += 1;
+				return { structuredContent: { results: [] } };
+			},
+		);
+		await expect(
+			tool.execute("null-route", { query: "q" }, undefined, undefined, undefined as never),
+		).rejects.toThrow(/requires a credential/);
+		expect(stepCalls).toBe(0);
+	});
+
+	it("without route the tool behaves as before", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-search-web-no-route-"));
+		const calls: SearchWebInvocation[] = [];
+		try {
+			const tool = createSearchWebTool(
+				{
+					url: "https://search.example.com",
+					apiKey: "search-key",
+					authPath: join(root, "missing-auth.json"),
+					env: {},
+					provider: "step",
+				},
+				async (input) => {
+					calls.push(input);
+					return { structuredContent: { results: [] } };
+				},
+			);
+
+			await tool.execute("no-route", { query: "q" }, undefined, undefined, undefined as never);
+
+			expect(calls[0]?.serverUrl).toBe("https://search.example.com/v1/mcp/web_search/mcp");
+			expect(calls[0]?.headers).toMatchObject({ Authorization: "Bearer search-key" });
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+
 	it("falls back to a free provider when the paid tier reports exhausted quota", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-search-web-fallback-"));
 		const originalFetch = globalThis.fetch;
 		globalThis.fetch = (async () =>
 			new Response(
@@ -404,7 +514,13 @@ describe("Step search_web tool", () => {
 
 		try {
 			const tool = createSearchWebTool(
-				{ env: {}, apiKey: "search-key", provider: "auto", random: () => 0.99 },
+				{
+					env: {},
+					apiKey: "search-key",
+					authPath: join(root, "missing-auth.json"),
+					provider: "auto",
+					random: () => 0.99,
+				},
 				async () => ({ isError: true, content: "You reached your daily Plan search limit" }),
 			);
 
@@ -421,6 +537,7 @@ describe("Step search_web tool", () => {
 			expect(result.details).toMatchObject({ provider: "exa", degraded: true });
 		} finally {
 			globalThis.fetch = originalFetch;
+			await rm(root, { recursive: true, force: true });
 		}
 	});
 });
