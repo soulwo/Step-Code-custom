@@ -43,27 +43,26 @@ This page records the verified downstream state as of **2026-12-26** (local full
 | Offline full build | `corepack.cmd pnpm run build:offline` | **PASS** | All workspace packages built; `dist/bundle` built (`256 files / 17.475 MiB`; JS `35 files / 12.366 MiB`) |
 | Direct bundle script | `node scripts/build-coding-agent-bundle.mjs` | **PASS** | Runs cleanly on Windows without `npm_execpath` (`0` `ENOENT`) |
 | Full static & boundary guards | `corepack.cmd pnpm run check` | **PASS** | Biome (1,516 files), `tsgo --noEmit`, 21+ guards (`check:public-boundary`, `check:node-mode-selector`, `check:config-schema`, `check:browser-smoke`, etc.) |
-| Docs & SVG verification | `node scripts/check-docs-and-svgs.mjs` | **PASS** | 0 missing relative links/anchors across all Markdown files and valid SVG assets |
+| Docs & SVG verification | `node scripts/check-docs-and-svgs.mjs` | **PASS** | 46 Markdown files & 6 SVGs verified: inline/reference/autolink targets & anchors, Windows `\` rejection, and comment-safe SVG `&`/`NaN`/`--` checks |
 | Workspace prod audit (low & moderate) | `corepack.cmd pnpm audit --prod --audit-level low` | **PASS** | `No known vulnerabilities found` (0 vulnerabilities including `low`) |
 | Standalone sandbox lock audit | `npm.cmd --prefix "packages/coding-agent/examples/extensions/sandbox" audit --workspaces=false --audit-level low` | **PASS** | `found 0 vulnerabilities` |
 | `@step-harness/custom` unit tests | `corepack.cmd pnpm --filter @step-harness/custom test` | **PASS** | `8 passed \| 1 skipped (9)` (1 skip is POSIX file-mode test on Win32) |
 | `step-session-wrapper` unit tests | `corepack.cmd pnpm --filter @step-harness/coding-agent test -- test/step-session-wrapper.test.ts` | **PASS** | `13 passed (13)` (covers `createStepSessionListCache` bounded concurrency) |
-| Script test suite | `corepack.cmd pnpm run test:scripts` | **70 pass / 1 env fail / 4 skip** | `check-docs-and-svgs.test.mjs` `4/4` passed; single failure is upstream `scripts/release-bundle.test.mjs:467` invoking hardcoded `/bin/sh` on Windows (`null !== 0`) |
+| Script test suite | `corepack.cmd pnpm run test:scripts` | **73 pass / 1 env fail / 4 skip** | `check-docs-and-svgs.test.mjs` `7/7` passed (including `--self-test` & live repo scan); single failure is upstream `scripts/release-bundle.test.mjs:467` invoking hardcoded `/bin/sh` on Windows (`null !== 0`) |
 | Controlled parity benchmarks | `node scripts/bench-custom.mjs --json` | **PASS** | All `parityVerified: true` (`135 KB` `-89.4%` CPU, `300 KB` `-92.5%` CPU, catalog warm hit `31.68 ms` / `27.5×`, `find_files` peak `32` `-98.9%`, `createStepSessionListCache` warm hit `8.89 ms`) |
 | In-repo RPC bundle profile | `corepack.cmd pnpm run profile:rpc --bundle --runs 5 --warmup 2 --isolated-agent-dir --skip-build` | **PASS** | `median = 1555.1 ms` |
 | Out-of-repo standalone bundle | `node step.js --version` (10 runs) & `--mode rpc` `get_state` (1+10 runs) | **PASS** | `--version` prints `0.1.9` (`median = 761.17 ms`); RPC `get_state` response `median = 1492.72 ms` |
 
 Local full verification passed on **2026-12-26**; live cloud CI and `npm audit` workflow results after pushing are available directly on the repository's Actions page and README badges.
 
-## Historical cloud CI snapshot (`e1f1f19` · Run `47888069509` @ 2026-12-08 & `49198764447` @ 2026-12-14)
-
-The table below preserves the last pre-sync Ubuntu 24.04 LTS cloud run totals (`e1f1f19`) prior to the `ed1d6c0` sync:
+## Cloud CI & audit snapshot (`ed1d6c0` · Run `51907806509` & `51907852543` @ 2026-12-26)
 
 | Package or scenario | Result |
 | --- | --- |
-| `scripts` / `custom` / `contracts` / `config` / `telemetry` / `lark-adapter` | 37 / 6 / 5 / 12 / 15 / 43 passed |
-| `providers` / `agent-core` / `coding-agent` / `apps/cli` | 532 (+6 skip) / 593 (+1 skip) / 5,909 (+56 skip) / 769 passed |
-| Linux sandbox smoke (`ubuntu-24.04` / Node 22) | Passed: `allowedWrite=true`, `deniedWrite=true`, `deniedNetwork=true` |
+| `scripts` / `custom` / `contracts` / `config` / `telemetry` / `lark-adapter` | 73 (+5 skip) / 9 / 5 / 12 / 15 / 43 passed |
+| `pi-tui` / `providers` / `agent-core` / `coding-agent` / `apps/cli` | 1,245 / 643 (+6 skip) / 596 (+1 skip) / 6,900 (+59 skip) / 808 passed |
+| Standalone bundle smoke & Linux sandbox smoke (`ubuntu-24.04` / Node 22) | Passed (`allowedWrite=true`, `deniedWrite=true`, `deniedNetwork=true`) |
+| Cloud `npm audit` ([run 51907852543](https://github.com/soulwo/Step-Code-custom/actions/runs/51907852543)) | Passed (`No known vulnerabilities found`) |
 
 ## Boundaries and CI notes
 

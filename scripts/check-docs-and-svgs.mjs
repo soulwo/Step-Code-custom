@@ -69,7 +69,8 @@ function stripCodeSections(markdown) {
 		// Replace inline code spans with empty placeholders so line numbers stay accurate.
 		output.push(line.replace(/`+[^`]*`+/gu, (match) => " ".repeat(match.length)));
 	}
-	return output.join("\n");
+	// Strip HTML comments outside code blocks while preserving line breaks so line numbers remain exact.
+	return output.join("\n").replace(/<!--[\s\S]*?-->/gu, (comment) => comment.replace(/[^\n]/gu, " "));
 }
 
 function extractHeadingAnchors(markdown) {
@@ -105,16 +106,92 @@ function extractHeadingAnchors(markdown) {
 	return anchors;
 }
 
+const AUTOLINK_FILE_EXT_RE =
+	/\.(?:md|markdown|svg|png|jpe?g|gif|webp|ico|json|jsonc|toml|ya?ml|ts|tsx|mts|cts|js|jsx|mjs|cjs|sh|ps1|cmd|bat|txt|html?|css|pdf)$/iu;
+
+function isCandidateLocalAutolink(candidate) {
+	if (!candidate || candidate.startsWith("/") || candidate.startsWith("!") || candidate.startsWith("?")) {
+		return false;
+	}
+	if (isExternalTarget(candidate)) return false;
+	// Standard email autolinks <user@example.com>
+	if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/u.test(candidate)) return false;
+	if (
+		candidate.startsWith("./") ||
+		candidate.startsWith("../") ||
+		candidate.startsWith(".\\") ||
+		candidate.startsWith("..\\") ||
+		candidate.startsWith("\\")
+	) {
+		return true;
+	}
+	if (candidate.startsWith("#") && candidate.length > 1) return true;
+	if (candidate.includes("\\")) return true;
+	const cleanPath = candidate.split("#")[0].split("?")[0];
+	return AUTOLINK_FILE_EXT_RE.test(cleanPath);
+}
+
+function parseReferenceDestination(rawRest) {
+	const trimmed = rawRest.trim();
+	if (!trimmed) return null;
+	if (trimmed.startsWith("<")) {
+		const closeIdx = trimmed.indexOf(">");
+		if (closeIdx > 1) {
+			return { target: trimmed.slice(1, closeIdx).trim(), angleSpan: trimmed.slice(0, closeIdx + 1) };
+		}
+		return null;
+	}
+	const token = trimmed.split(/\s+/u)[0] ?? "";
+	return token ? { target: token, angleSpan: null } : null;
+}
+
 function extractMarkdownLinks(markdown) {
 	const stripped = stripCodeSections(markdown);
 	const links = [];
 	const lines = stripped.split("\n");
+	const definedRefs = new Set();
+	const pendingCollapsedRefs = [];
 
 	for (let index = 0; index < lines.length; index++) {
 		const line = lines[index];
 		const lineNumber = index + 1;
+		const consumedAngleRanges = [];
 
-		// Standard Markdown links and images: [text](target) and ![alt](target)
+		const pushLink = (target, lineNo) => {
+			if (target) links.push({ target, line: lineNo });
+		};
+
+		// 1. Reference-style link definitions: [label]: destination "optional title"
+		// Exclude footnote definitions `[^id]: ...` whose body is prose, not a URL.
+		const refDefMatch = /^\s{0,3}\[([^\^\]\r\n][^\]]*)\]:\s*(.*)$/u.exec(line);
+		if (refDefMatch && refDefMatch[1].trim().length > 0) {
+			const normalizedLabel = refDefMatch[1].trim().replace(/\s+/gu, " ").toLowerCase();
+			let destInfo = parseReferenceDestination(refDefMatch[2]);
+			let destLine = lineNumber;
+			if (!destInfo && index + 1 < lines.length) {
+				const nextLine = lines[index + 1];
+				if (
+					nextLine.trim().length > 0 &&
+					!/^\s{0,3}(?:#{1,6}\s|\[[^\]]+\]:)/u.test(nextLine)
+				) {
+					destInfo = parseReferenceDestination(nextLine);
+					destLine = lineNumber + 1;
+				}
+			}
+			if (destInfo?.target) {
+				definedRefs.add(normalizedLabel);
+				pushLink(destInfo.target, destLine);
+				if (destInfo.angleSpan && destLine === lineNumber) {
+					const anglePos = line.indexOf(destInfo.angleSpan, line.indexOf("]:") + 2);
+					if (anglePos !== -1) {
+						consumedAngleRanges.push([anglePos, anglePos + destInfo.angleSpan.length]);
+					}
+				}
+				continue;
+			}
+		}
+
+		// 2. Standard Markdown links and images: [text](target) and ![alt](target)
 		let cursor = 0;
 		while (cursor < line.length) {
 			const bracketClose = line.indexOf("](", cursor);
@@ -128,7 +205,8 @@ function extractMarkdownLinks(markdown) {
 			if (line[start] === "<") {
 				const angleEnd = line.indexOf(">", start + 1);
 				if (angleEnd !== -1) {
-					links.push({ target: line.slice(start + 1, angleEnd).trim(), line: lineNumber });
+					consumedAngleRanges.push([start, angleEnd + 1]);
+					pushLink(line.slice(start + 1, angleEnd).trim(), lineNumber);
 					cursor = angleEnd + 1;
 					continue;
 				}
@@ -153,18 +231,44 @@ function extractMarkdownLinks(markdown) {
 			if (end < line.length && line[end] === ")") {
 				const rawInside = line.slice(start, end).trim();
 				const target = rawInside.split(/\s+/u)[0] ?? "";
-				if (target) links.push({ target, line: lineNumber });
+				pushLink(target, lineNumber);
 				cursor = end + 1;
 			} else {
 				cursor = start;
 			}
 		}
 
-		// HTML <img src="..."> and <a href="...">
+		// 3. Collapsed reference links `[label][]` / `![label][]` to catch undefined reference usages
+		for (const match of line.matchAll(/!?\[([^\^\]\r\n][^\]]*)\]\[\]/gu)) {
+			const idx = match.index ?? 0;
+			if (idx > 0 && line[idx - 1] === "\\") continue;
+			const label = match[1].trim().replace(/\s+/gu, " ").toLowerCase();
+			if (label) pendingCollapsedRefs.push({ label, raw: match[1], line: lineNumber });
+		}
+
+		// 4. HTML <img src="..."> and <a href="...">
 		for (const match of line.matchAll(/<(?:img\b[^>]*\bsrc|a\b[^>]*\bhref)=["']([^"']+)["']/giu)) {
-			links.push({ target: match[1].trim(), line: lineNumber });
+			pushLink(match[1].trim(), lineNumber);
+		}
+
+		// 5. Angle-bracket local autolinks: <./path.md>, <../guide.md#sec>, <docs/foo.md>, <#anchor>, <sub\bad.md>
+		for (const match of line.matchAll(/<([^<>\s]+)>/gu)) {
+			const startIdx = match.index ?? 0;
+			const endIdx = startIdx + match[0].length;
+			if (consumedAngleRanges.some(([s, e]) => startIdx >= s && endIdx <= e)) continue;
+			const candidate = match[1].trim();
+			if (isCandidateLocalAutolink(candidate)) {
+				pushLink(candidate, lineNumber);
+			}
 		}
 	}
+
+	for (const ref of pendingCollapsedRefs) {
+		if (!definedRefs.has(ref.label)) {
+			links.push({ target: "", undefinedRef: ref.raw, line: ref.line });
+		}
+	}
+
 	return links;
 }
 
@@ -200,12 +304,25 @@ export function analyzeMarkdownFile(
 		return anchorCache.get(key);
 	};
 
-	for (const { target, line } of extractMarkdownLinks(text)) {
+	for (const entry of extractMarkdownLinks(text)) {
+		const { target, line, undefinedRef } = entry;
+		if (undefinedRef !== undefined) {
+			errors.push(`${normalizedRel}:${line}: undefined reference link "[${undefinedRef}][]"`);
+			continue;
+		}
 		if (!target || isExternalTarget(target)) continue;
 		const hashIndex = target.indexOf("#");
 		const rawFilePart = hashIndex >= 0 ? target.slice(0, hashIndex) : target;
 		const rawFragment = hashIndex >= 0 ? target.slice(hashIndex + 1) : undefined;
-		const filePart = safeDecode(rawFilePart.split("?")[0]);
+		const rawPathWithoutQuery = rawFilePart.split("?")[0];
+		const filePart = safeDecode(rawPathWithoutQuery);
+
+		if (rawPathWithoutQuery.includes("\\") || filePart.includes("\\")) {
+			errors.push(
+				`${normalizedRel}:${line}: link target "${target}" uses Windows backslash "\\"; use forward slash "/"`,
+			);
+			continue;
+		}
 
 		let targetAbsPath = currentAbsPath;
 		if (filePart.length > 0) {
@@ -248,27 +365,74 @@ function parseNumericList(value) {
 		.filter(Boolean);
 }
 
+function stripAndValidateXmlComments(normalizedRel, source, errors) {
+	let result = "";
+	let cursor = 0;
+	while (cursor < source.length) {
+		const openIdx = source.indexOf("<!--", cursor);
+		if (openIdx === -1) {
+			result += source.slice(cursor);
+			break;
+		}
+		result += source.slice(cursor, openIdx);
+		const closeIdx = source.indexOf("-->", openIdx + 4);
+		if (closeIdx === -1) {
+			errors.push(`${normalizedRel}: unclosed XML comment`);
+			break;
+		}
+		const body = source.slice(openIdx + 4, closeIdx);
+		// XML 1.0 §2.5 forbids "--" inside comments and trailing "-" right before "-->".
+		if (body.includes("--") || body.endsWith("-")) {
+			errors.push(`${normalizedRel}: XML comment contains forbidden "--" sequence`);
+		}
+		cursor = closeIdx + 3;
+	}
+	return result;
+}
+
+function stripAndValidateCdata(normalizedRel, source, errors) {
+	let result = "";
+	let cursor = 0;
+	while (cursor < source.length) {
+		const openIdx = source.indexOf("<![CDATA[", cursor);
+		if (openIdx === -1) {
+			result += source.slice(cursor);
+			break;
+		}
+		result += source.slice(cursor, openIdx);
+		const closeIdx = source.indexOf("]]>", openIdx + 9);
+		if (closeIdx === -1) {
+			errors.push(`${normalizedRel}: unclosed CDATA section`);
+			break;
+		}
+		cursor = closeIdx + 3;
+	}
+	return result;
+}
+
 export function analyzeSvgText(repoRelPath, text) {
 	const normalizedRel = normalizePath(repoRelPath);
 	const errors = [];
 
-	// Check unescaped ampersands across the SVG document.
-	const withoutValidEntities = text.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/gu, "");
+	// Strip UTF-8 BOM and validate/strip XML comments FIRST so `&` or `NaN` inside
+	// legitimate comments never trigger false positives, while illegal `--` in comments is caught.
+	const withoutBom = text.replace(/^\uFEFF/u, "");
+	const withoutComments = stripAndValidateXmlComments(normalizedRel, withoutBom, errors);
+	const withoutProlog = withoutComments
+		.replace(/<\?[\s\S]*?\?>/gu, "")
+		.replace(/<!DOCTYPE[\s\S]*?>/giu, "");
+	const cleaned = stripAndValidateCdata(normalizedRel, withoutProlog, errors);
+
+	// Check unescaped ampersands across active SVG markup/text (outside comments and CDATA).
+	const withoutValidEntities = cleaned.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/gu, "");
 	if (withoutValidEntities.includes("&")) {
 		errors.push(`${normalizedRel}: contains unescaped "&" character`);
 	}
 
-	// Check forbidden NaN / undefined / Infinity literals in SVG content/attributes.
-	if (/\b(?:NaN|undefined|Infinity)\b/u.test(text)) {
+	// Check forbidden NaN / undefined / Infinity literals in active SVG content/attributes.
+	if (/\b(?:NaN|undefined|Infinity)\b/u.test(withoutProlog)) {
 		errors.push(`${normalizedRel}: contains NaN, undefined, or Infinity`);
 	}
-
-	// Strip UTF-8 BOM, XML declaration, DOCTYPE, and comments before tag-stack validation.
-	const cleaned = text
-		.replace(/^\uFEFF/u, "")
-		.replace(/<\?[\s\S]*?\?>/gu, "")
-		.replace(/<!DOCTYPE[\s\S]*?>/giu, "")
-		.replace(/<!--[\s\S]*?-->/gu, "");
 
 	const stack = [];
 	let rootCount = 0;
@@ -446,12 +610,37 @@ function runSelfTest() {
 			readText: () => "# Intro\n",
 		}),
 	);
+	expectError(
+		"windows backslash relative link",
+		analyzeMarkdownFile("docs/test.md", "See [Win](sub\\target.md).", {
+			fileExists: () => true,
+		}),
+	);
+	expectError(
+		"broken reference-style link definition",
+		analyzeMarkdownFile("docs/test.md", "See [Ref][doc].\n\n[doc]: ./missing-ref.md\n", {
+			fileExists: () => false,
+		}),
+	);
+	expectError(
+		"broken local autolink",
+		analyzeMarkdownFile("docs/test.md", "Open <./missing-auto.md>.", {
+			fileExists: () => false,
+		}),
+	);
 
 	expectClean(
-		"valid svg",
+		"valid svg with ampersand and NaN inside XML comment",
 		analyzeSvgText(
 			"docs/assets/ok.svg",
-			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0" y="0" width="100" height="100"/><text x="10" y="20">A &amp; B</text></svg>',
+			'<!-- R&D & QA note: check NaN / undefined / Infinity --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0" y="0" width="100" height="100"/><text x="10" y="20">A &amp; B</text></svg>',
+		),
+	);
+	expectError(
+		"forbidden double hyphen inside XML comment",
+		analyzeSvgText(
+			"docs/assets/bad-comment.svg",
+			'<!-- step --help --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0" y="0" width="100" height="100"/></svg>',
 		),
 	);
 	expectError(

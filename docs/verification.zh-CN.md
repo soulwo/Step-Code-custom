@@ -43,27 +43,26 @@
 | 离线全量构建 | `corepack.cmd pnpm run build:offline` | **PASS** | 全工作区编译通过；`dist/bundle` 共 `256 文件 / 17.475 MiB`（JS `35 文件 / 12.366 MiB`） |
 | 独立 Bundle 脚本直调 | `node scripts/build-coding-agent-bundle.mjs` | **PASS** | Windows 下无 `npm_execpath` 不再报 `ENOENT`，独立构建成功 |
 | 全量静态与边界守卫 | `corepack.cmd pnpm run check` | **PASS** | Biome（1,516 文件）、`tsgo --noEmit` 与 21+ 项守卫（含 `check:public-boundary`、`check:node-mode-selector`、`check:config-schema`、`check:browser-smoke` 等）全绿 |
-| 文档与 SVG 守卫 | `node scripts/check-docs-and-svgs.mjs` | **PASS** | 全仓 Markdown 相对链接/锚点 0 缺失、6 张 SVG XML 良构 |
+| 文档与 SVG 守卫 | `node scripts/check-docs-and-svgs.mjs` | **PASS** | 全仓 46 份 Markdown（行内/引用式/尖括号链接、锚点与 Windows `\` 拦截）及 6 张 SVG（剥离注释后 `&`/`NaN` 检查与注释禁 `--` 校验）全部通过 |
 | 工作区生产安全审计 | `corepack.cmd pnpm audit --prod --audit-level low` | **PASS** | `No known vulnerabilities found`（含 `low` 级 `0` 漏洞） |
 | Sandbox 独立锁审计 | `npm.cmd --prefix "packages/coding-agent/examples/extensions/sandbox" audit --workspaces=false --audit-level low` | **PASS** | `found 0 vulnerabilities` |
 | `@step-harness/custom` 单测 | `corepack.cmd pnpm --filter @step-harness/custom test` | **PASS** | `8 passed \| 1 skipped (9)`（1 skip 为 Win32 下 POSIX 权限用例） |
 | `step-session-wrapper` 单测 | `corepack.cmd pnpm --filter @step-harness/coding-agent test -- test/step-session-wrapper.test.ts` | **PASS** | `13 passed (13)`（覆盖 `createStepSessionListCache` 有界扫描） |
-| 脚本测试套件 | `corepack.cmd pnpm run test:scripts` | **70 pass / 1 环境失败 / 4 skip** | `check-docs-and-svgs.test.mjs` 4/4 通过；唯一失败为上游 `scripts/release-bundle.test.mjs:467` 在 Windows 硬编码调用 `/bin/sh`（`null !== 0`） |
+| 脚本测试套件 | `corepack.cmd pnpm run test:scripts` | **73 pass / 1 环境失败 / 4 skip** | `check-docs-and-svgs.test.mjs` 7/7 通过（含 `--self-test` 与全仓实时扫描）；唯一失败为上游 `scripts/release-bundle.test.mjs:467` 在 Windows 硬编码调用 `/bin/sh`（`null !== 0`） |
 | 同机对照基准 JSON | `node scripts/bench-custom.mjs --json` | **PASS** | 全部 `parityVerified: true`（135 KB `-89.4%` CPU，300 KB `-92.5%` CPU，目录热启动 `31.68 ms` / `27.5×`，`find_files` 峰值 `32` `-98.9%`，`createStepSessionListCache` 热命中 `8.89 ms`） |
 | 仓内 RPC Bundle 测量 | `corepack.cmd pnpm run profile:rpc --bundle --runs 5 --warmup 2 --isolated-agent-dir --skip-build` | **PASS** | `median = 1555.1 ms` |
 | 仓外独立 Bundle 验证 | `node step.js --version`（10 轮）与 `--mode rpc` `get_state`（1+10 轮） | **PASS** | `--version` 输出 `0.1.9`（`median = 761.17 ms`）；RPC `get_state` 响应 `median = 1492.72 ms` |
 
 本地全量验证已通过（2026-12-26），推送后实时云端 CI 与 `npm audit` 结果见仓库 Actions 页面与首页徽章。
 
-## 历史云端 CI 快照（`e1f1f19` · Run `47888069509` @ 2026-12-08 & `49198764447` @ 2026-12-14）
-
-下表保留合入 `ed1d6c0` 前 Ubuntu 24.04 LTS 云端全量测试统计作为历史对照：
+## 云端全量 CI 与安全审计快照（`ed1d6c0` · Run `51907806509` & `51907852543` @ 2026-12-26）
 
 | 包 / 场景 | 真实结果 |
 | --- | --- |
-| `scripts` / `custom` / `contracts` / `config` / `telemetry` / `lark-adapter` | 37 / 6 / 5 / 12 / 15 / 43 通过 |
-| `providers` / `agent-core` / `coding-agent` / `apps/cli` | 532 (+6 skip) / 593 (+1 skip) / 5,909 (+56 skip) / 769 通过 |
-| Linux sandbox 隔离探针（`ubuntu-24.04` / Node 22） | 通过（允许写、拒绝写、断网三项均为 `true`） |
+| `scripts` / `custom` / `contracts` / `config` / `telemetry` / `lark-adapter` | 73 (+5 skip) / 9 / 5 / 12 / 15 / 43 通过 |
+| `pi-tui` / `providers` / `agent-core` / `coding-agent` / `apps/cli` | 1,245 / 643 (+6 skip) / 596 (+1 skip) / 6,900 (+59 skip) / 808 通过 |
+| 独立 Bundle smoke 与 Linux sandbox 隔离探针（`ubuntu-24.04` / Node 22） | 通过（允许写、拒绝写、断网三项均为 `true`） |
+| 云端 `npm audit`（[run 51907852543](https://github.com/soulwo/Step-Code-custom/actions/runs/51907852543)） | 通过（`No known vulnerabilities found`） |
 
 ## 已知边界与环境说明
 
