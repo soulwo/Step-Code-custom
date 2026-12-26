@@ -19,7 +19,7 @@ Include:
 
 ## Scope
 
-Security defects in this repository's command-line tools, APIs, customization layer, and distributed source are in scope.
+Security defects in this repository's command-line tools, APIs, customization layer (`packages/custom`), dependency overrides, and distributed source are in scope. Production dependencies are audited continuously via `pnpm audit --prod --audit-level low` and the standalone sandbox lock audit (`npm --prefix packages/coding-agent/examples/extensions/sandbox audit --workspaces=false --audit-level low`).
 
 Out of scope examples include:
 

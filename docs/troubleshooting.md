@@ -49,8 +49,11 @@ Two workflows check different things:
 A new advisory can make the audit fail without any source change or CI regression. Reproduce the audit locally with:
 
 ```bash
-pnpm audit --prod --audit-level moderate
+corepack pnpm audit --prod --audit-level low
+npm --prefix packages/coding-agent/examples/extensions/sandbox audit --workspaces=false --audit-level low
 ```
+
+Note the `--workspaces=false` flag for the standalone sandbox directory so `npm` audits its own `package-lock.json` instead of scanning upward to the pnpm workspace root. On Windows PowerShell where execution policy blocks `.ps1` wrappers, invoke `corepack.cmd pnpm` and `npm.cmd`.
 
 Read the failing workflow log before changing code. Dependency advisories require compatible dependency and lockfile updates; test timeouts require the relevant test evidence.
 

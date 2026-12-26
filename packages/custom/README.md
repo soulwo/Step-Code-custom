@@ -36,7 +36,7 @@ The CLI and Bun entrypoints call `loadCustomConfig()` from `@step-harness/custom
 }
 ```
 
-Set `streamingParseIntervalMs` to `0` to restore eager intermediate parsing, or `modelCatalogTtlMs` to `0` to force a startup model-catalog refresh.
+Set `streamingParseIntervalMs`, `findStatConcurrency`, `sessionScanConcurrency`, or `modelCatalogTtlMs` to `0` to revert each policy directly to upstream native behavior (eager intermediate parsing, unbounded `Promise.all` metadata/session scans, or blocking startup model-catalog refresh). `streamingParseMinChars` must remain a positive integer.
 
 ## Upstream merges
 

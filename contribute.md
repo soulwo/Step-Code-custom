@@ -25,10 +25,13 @@ Run the focused tests for the affected area, then run from the repository root:
 ```bash
 pnpm run build:offline
 pnpm run check
+pnpm audit --prod --audit-level low
+npm --prefix packages/coding-agent/examples/extensions/sandbox audit --workspaces=false --audit-level low
+node scripts/check-docs-and-svgs.mjs
 ./test.sh
 ```
 
-The offline build is the default verification path because it does not depend on downloading model data. The full test script isolates user credentials and temporary resources. On Windows, some unrelated suites may require Bash, Git, or symlink permission; document those environment failures rather than claiming that every test passed.
+The offline build is the default verification path because it does not depend on downloading model data. The full test script isolates user credentials and temporary resources. On Windows PowerShell, invoke pnpm and npm via `corepack.cmd pnpm` and `npm.cmd` when execution policy blocks `.ps1` shims; some upstream shell-script suites (such as `scripts/release-bundle.test.mjs` invoking `/bin/sh`) require a POSIX shell, so document environment-specific skips or failures honestly rather than claiming that every test passed.
 
 ## Upstream synchronization
 

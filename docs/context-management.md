@@ -1,6 +1,6 @@
 # Adaptive context management
 
-Step Code Custom (synced with upstream `0.1.9` / `e1f1f19`) defaults to **native summary compaction** with UTF-8 byte-based prompt estimation, verbatim user message retention, deterministic evidence ledgers, and configurable global or per-model trigger ratios. Settings live in the standard TOML files documented in [Step configuration files](step-configuration.md):
+Step Code Custom (version `0.1.9`, synced with public upstream `ed1d6c0`) defaults to **native summary compaction** with UTF-8 byte-based prompt estimation, verbatim user message retention, deterministic evidence ledgers, and configurable global or per-model trigger ratios. Settings live in the standard TOML files documented in [Step configuration files](step-configuration.md):
 
 - Global: `~/.stepcode/config.toml`
 - Trusted project override: `<cwd>/.stepcode/config.toml`

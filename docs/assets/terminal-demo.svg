@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="title desc">
-  <title id="title">Step Code Custom 0.1.9 Terminal Overview</title>
-  <desc id="desc">Terminal showcase displaying real step --version, step --help, and step config check output from Step Code Custom 0.1.9.</desc>
+  <title id="title">Step Code Custom 0.1.9 Terminal Overview (2026-12-26)</title>
+  <desc id="desc">Terminal showcase displaying real step --version, step config check, and step --help capabilities synced to origin/main ed1d6c0.</desc>
   <defs>
     <linearGradient id="backdrop" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#090d16"/>
@@ -29,69 +29,76 @@
     <circle cx="78" cy="68" r="7" fill="#ff5f57"/>
     <circle cx="102" cy="68" r="7" fill="#febc2e"/>
     <circle cx="126" cy="68" r="7" fill="#28c840"/>
-    <text x="600" y="73" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">Step Code Custom — Terminal Reference (Real CLI Output)</text>
+    <text x="480" y="73" text-anchor="middle" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, sans-serif" font-size="14.5" font-weight="600">Step Code Custom — Terminal Reference (2026-12-26)</text>
 
-    <rect x="920" y="54" width="106" height="26" rx="13" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.4"/>
-    <text x="973" y="72" text-anchor="middle" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="12.5" font-weight="600">v0.1.9</text>
-    <rect x="1036" y="54" width="98" height="26" rx="13" fill="#14532d" stroke="#22c55e" stroke-opacity="0.5"/>
-    <text x="1085" y="72" text-anchor="middle" fill="#86efac" font-family="Cascadia Code, Consolas, monospace" font-size="12.5" font-weight="600">0 vulns</text>
+    <rect x="822" y="54" width="94" height="26" rx="13" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="869" y="72" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Consolas, monospace" font-size="12" font-weight="600">v0.1.9</text>
+    <rect x="924" y="54" width="108" height="26" rx="13" fill="#1e1b4b" stroke="#818cf8" stroke-opacity="0.45"/>
+    <text x="978" y="72" text-anchor="middle" fill="#c7d2fe" font-family="JetBrains Mono, Consolas, monospace" font-size="12" font-weight="600">ed1d6c0</text>
+    <rect x="1040" y="54" width="96" height="26" rx="13" fill="#14532d" stroke="#22c55e" stroke-opacity="0.5"/>
+    <text x="1088" y="72" text-anchor="middle" fill="#86efac" font-family="JetBrains Mono, Consolas, monospace" font-size="12" font-weight="600">0 vulns</text>
 
-    <!-- Command 1: version & config check -->
-    <text x="76" y="138" fill="#e6edf3" font-family="Cascadia Code, Consolas, monospace" font-size="18">
+    <!-- Command 1: version and config check -->
+    <text x="76" y="134" fill="#e6edf3" font-family="JetBrains Mono, Consolas, monospace" font-size="17">
       <tspan fill="#4ade80" font-weight="700">$</tspan><tspan> node packages/coding-agent/dist/bundle/step.js --version</tspan>
     </text>
-    <text x="96" y="166" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="17" font-weight="600">0.1.9</text>
+    <text x="96" y="162" fill="#7dd3fc" font-family="JetBrains Mono, Consolas, monospace" font-size="16" font-weight="600">0.1.9</text>
+    <text x="180" y="162" fill="#94a3b8" font-family="JetBrains Mono, Consolas, monospace" font-size="13.5"># origin/main ed1d6c0 (2026-12-22, 0 behind) · Official channel verified: 0.3.0</text>
 
-    <text x="76" y="206" fill="#e6edf3" font-family="Cascadia Code, Consolas, monospace" font-size="18">
+    <text x="76" y="198" fill="#e6edf3" font-family="JetBrains Mono, Consolas, monospace" font-size="17">
       <tspan fill="#4ade80" font-weight="700">$</tspan><tspan> step config check</tspan>
     </text>
-    <text x="96" y="234" fill="#86efac" font-family="Cascadia Code, Consolas, monospace" font-size="16.5">Configuration is valid: ~/.stepcode/config.toml</text>
+    <text x="96" y="226" fill="#86efac" font-family="JetBrains Mono, Consolas, monospace" font-size="15.5">Configuration is valid: ~/.stepcode/config.toml</text>
 
     <!-- Divider -->
-    <line x1="76" y1="256" x2="1124" y2="256" stroke="#21262d" stroke-width="1.5"/>
+    <line x1="76" y1="248" x2="1124" y2="248" stroke="#21262d" stroke-width="1.5"/>
 
     <!-- Command 2: help output -->
-    <text x="76" y="290" fill="#e6edf3" font-family="Cascadia Code, Consolas, monospace" font-size="18">
+    <text x="76" y="280" fill="#e6edf3" font-family="JetBrains Mono, Consolas, monospace" font-size="17">
       <tspan fill="#4ade80" font-weight="700">$</tspan><tspan> step --help</tspan>
     </text>
-    <text x="76" y="320" fill="#f8fafc" font-family="Cascadia Code, Consolas, monospace" font-size="16.5" font-weight="600">step - AI coding assistant with read, bash, edit, write tools</text>
+    <text x="76" y="308" fill="#f8fafc" font-family="JetBrains Mono, Consolas, monospace" font-size="15.5" font-weight="600">step - AI coding assistant with read, bash, edit, write tools</text>
 
-    <!-- Left column: Commands & Configuration -->
-    <text x="76" y="360" fill="#60a5fa" font-family="Cascadia Code, Consolas, monospace" font-size="16" font-weight="700">Commands &amp; Configuration:</text>
-    <text y="390" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="14.5">
-      <tspan x="92" fill="#c4b5fd">step login / logout</tspan><tspan x="292">Step Plan OAuth &amp; API key</tspan>
-      <tspan x="92" dy="29" fill="#c4b5fd">step config show</tspan><tspan x="292">Print stored config &amp; paths</tspan>
-      <tspan x="92" dy="29" fill="#c4b5fd">step config schema</tspan><tspan x="292">Print editor JSON Schema</tspan>
-      <tspan x="92" dy="29" fill="#c4b5fd">step config check</tspan><tspan x="292">Report ignored keys/values</tspan>
-      <tspan x="92" dy="29" fill="#c4b5fd">step update</tspan><tspan x="292">Update step &amp; extensions</tspan>
+    <!-- Left column: Commands and Configuration -->
+    <text x="76" y="346" fill="#60a5fa" font-family="JetBrains Mono, Consolas, monospace" font-size="15" font-weight="700">Commands &amp; Configuration:</text>
+    <text y="376" fill="#cbd5e1" font-family="JetBrains Mono, Consolas, monospace" font-size="13.5">
+      <tspan x="88" fill="#c4b5fd">step login / logout</tspan><tspan x="280">Step Plan OAuth &amp; credentials</tspan>
+      <tspan x="88" dy="28" fill="#c4b5fd">step config show</tspan><tspan x="280">Print config.toml &amp; paths</tspan>
+      <tspan x="88" dy="28" fill="#c4b5fd">step config schema</tspan><tspan x="280">Print editor JSON Schema</tspan>
+      <tspan x="88" dy="28" fill="#c4b5fd">step config check</tspan><tspan x="280">Report ignored keys/values</tspan>
+      <tspan x="88" dy="28" fill="#c4b5fd">step update</tspan><tspan x="280">Update step &amp; extensions</tspan>
     </text>
 
-    <!-- Right column: Key Options -->
-    <text x="616" y="360" fill="#60a5fa" font-family="Cascadia Code, Consolas, monospace" font-size="16" font-weight="700">Selected Options (100% Upstream Parity):</text>
-    <text y="390" fill="#cbd5e1" font-family="Cascadia Code, Consolas, monospace" font-size="14.5">
-      <tspan x="632" fill="#38bdf8">-p, --print</tspan><tspan x="844">Headless prompt &amp; exit</tspan>
-      <tspan x="632" dy="29" fill="#38bdf8">-c / -r [id]</tspan><tspan x="844">Continue / resume session</tspan>
-      <tspan x="632" dy="29" fill="#38bdf8">--model &lt;pat&gt;</tspan><tspan x="844">provider/id or :thinking</tspan>
-      <tspan x="632" dy="29" fill="#38bdf8">--plan-review-surface</tspan><tspan x="844">RPC plan decision UI</tspan>
-      <tspan x="632" dy="29" fill="#38bdf8">--context-projection</tspan><tspan x="844">off (native) | clm-v1</tspan>
+    <!-- Right column: Key Options and Upstream Capabilities -->
+    <text x="588" y="346" fill="#60a5fa" font-family="JetBrains Mono, Consolas, monospace" font-size="15" font-weight="700">Core Options &amp; Upstream ed1d6c0:</text>
+    <text y="376" fill="#cbd5e1" font-family="JetBrains Mono, Consolas, monospace" font-size="13.5">
+      <tspan x="600" fill="#38bdf8">--mode &lt;mode&gt;</tspan><tspan x="808">text (def), json, rpc, or acp</tspan>
+      <tspan x="600" dy="28" fill="#38bdf8">--toolsearch-mode</tspan><tspan x="808">off, auto, local, or native</tspan>
+      <tspan x="600" dy="28" fill="#38bdf8">--tui-mode &lt;mode&gt;</tspan><tspan x="808">regular (def) or fullscreen</tspan>
+      <tspan x="600" dy="28" fill="#38bdf8">--approve, -a</tspan><tspan x="808">Trust project-local files</tspan>
+      <tspan x="600" dy="28" fill="#38bdf8">--context-projection</tspan><tspan x="808">off | clm-v1 | lightweight-v1</tspan>
     </text>
 
     <!-- Bottom interactive callout strip -->
-    <rect x="76" y="556" width="1048" height="106" rx="12" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
-    <text x="100" y="588" fill="#a78bfa" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="1">VERIFIED PARITY &amp; RUNTIME GUARANTEES</text>
-    <text x="100" y="618" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="14">
-      <tspan fill="#4ade80">✓</tspan><tspan> 162-line --help matches official 0.1.9 verbatim</tspan>
-      <tspan x="580" fill="#4ade80">✓</tspan><tspan> Upstream synced to e1f1f19 (0 commits behind)</tspan>
+    <rect x="76" y="526" width="1048" height="142" rx="12" fill="#111827" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="100" y="556" fill="#a78bfa" font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, sans-serif" font-size="13.5" font-weight="700" letter-spacing="0.8">VERIFIED PARITY, ISOLATION &amp; RUNTIME GUARANTEES (2026-12-26)</text>
+    <text y="586" fill="#e2e8f0" font-family="JetBrains Mono, Consolas, monospace" font-size="13">
+      <tspan x="100" fill="#4ade80" font-weight="700">✓</tspan><tspan> 163-line --help &amp; apply_patch ecosystem preserved</tspan>
+      <tspan x="604" fill="#4ade80" font-weight="700">✓</tspan><tspan> origin/main ed1d6c0 synced (0 behind; 0.3.0 checked)</tspan>
     </text>
-    <text x="100" y="644" fill="#e2e8f0" font-family="Cascadia Code, Consolas, monospace" font-size="14">
-      <tspan fill="#4ade80">✓</tspan><tspan> Standalone bundle runs outside source tree</tspan>
-      <tspan x="580" fill="#4ade80">✓</tspan><tspan> Custom tuning reversible via STEPCODE_CUSTOM_CONFIG</tspan>
+    <text y="614" fill="#e2e8f0" font-family="JetBrains Mono, Consolas, monospace" font-size="13">
+      <tspan x="100" fill="#4ade80" font-weight="700">✓</tspan><tspan> Isolated packages/custom (=0 instant fallback)</tspan>
+      <tspan x="604" fill="#4ade80" font-weight="700">✓</tspan><tspan> pnpm audit --prod &amp; sandbox lock: 0 vulns</tspan>
+    </text>
+    <text y="642" fill="#e2e8f0" font-family="JetBrains Mono, Consolas, monospace" font-size="13">
+      <tspan x="100" fill="#4ade80" font-weight="700">✓</tspan><tspan> Standalone Node 22 ESM bundle runs outside repo</tspan>
+      <tspan x="604" fill="#4ade80" font-weight="700">✓</tspan><tspan> 21+ check guards + public-boundary + docs/SVGs pass</tspan>
     </text>
 
     <!-- Footer status bar -->
     <path d="M44 694h1112v30a18 18 0 0 1-18 18H62a18 18 0 0 1-18-18v-30z" fill="#161b22"/>
     <line x1="44" y1="694" x2="1156" y2="694" stroke="#21262d" stroke-width="1"/>
-    <text x="76" y="724" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="13.5">Selected real CLI output · Step Code Custom 0.1.9 · Node.js &gt;=22.19 · pnpm 9.15.9</text>
-    <text x="1124" y="724" text-anchor="end" fill="#7dd3fc" font-family="Cascadia Code, Consolas, monospace" font-size="13">CI 7,900+ tests passing</text>
+    <text x="76" y="724" fill="#94a3b8" font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, sans-serif" font-size="13">Real CLI output · Step Code Custom 0.1.9 · Sync 2026-12-26 · Node v22.19.0 · pnpm 9.15.9</text>
+    <text x="1124" y="724" text-anchor="end" fill="#7dd3fc" font-family="JetBrains Mono, Consolas, monospace" font-size="13">ed1d6c0 synced · 0 vulnerabilities</text>
   </g>
 </svg>

@@ -1,5 +1,7 @@
 # Step Code 0.1.7 synchronization
 
+> **Historical baseline note (历史基线说明)**: This page preserves the dated verification snapshot for the `0.1.7` upstream synchronization. For the latest public upstream sync (`ed1d6c0`, 2026-12-22) and current `2026-12-26` verification status, see [Verification evidence](verification.md) and [CHANGELOG](../CHANGELOG.md).
+
 This page maps the official 0.1.7 release notes to the downstream source and its verification. It prevents a green CI badge or an older `0.1.0` label from being mistaken for a complete release review.
 
 ## Official release evidence

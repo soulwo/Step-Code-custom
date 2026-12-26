@@ -31,11 +31,14 @@ Use this index for current product and maintenance documentation. Historical res
 - [Plan approval](plan-approval.md) — plan-mode proposal and approval behavior.
 - [Plan, loop, cron, and hands-off workflow](plan-loop-cron-workflow-hoh.md) — longer-running workflow semantics.
 - [Orchestration lifecycle](orchestration-lifecycle.md) — multi-agent and background execution.
+- [ACP support](acp.md) — dual-role Agent Client Protocol v1 server (`--mode acp`) and `[acp_agents]` subagent client.
+- [Undoing the latest prompt](prompt-undo.md) — `/undo` conversation and workspace file rollback safety.
 - [Completion checks](completion-check.md) — completion verification behavior.
 - [Session compaction integrity](compaction-integrity.md) — compaction and session-state integrity.
 - [TUI rendering pipeline](tui-rendering-pipeline.md) — terminal rendering behavior.
 - [Runtime information](runtime-info.md) — runtime metadata and reporting.
 - [Feishu/Lark connection](lark-connection.md) — optional external adapter configuration.
+- [Open-source repository status](open-source-status.md) — public-source boundary and `check:public-boundary` scope.
 
 ## Project policies
 

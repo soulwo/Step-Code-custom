@@ -598,3 +598,20 @@ every session's MCP startup bring an installed built-in plugin's files up to the
 running build (an uninstalled plugin stays uninstalled, and a user's own plugin
 under the same name is not touched); see
 [Step integration](../packages/coding-agent/docs/step-integration.md#built-in-plugins).
+
+## Downstream runtime customization (`STEPCODE_CUSTOM_CONFIG`)
+
+In Step Code Custom, local runtime policies (throttled streaming tool-call JSON preview, bounded `find_files` metadata `stat` concurrency, bounded `listStepSessionRoot` / `createStepSessionListCache` session directory scans, model-catalog TTL freshness, and selective CLI warning filtering) are configured through `STEPCODE_CUSTOM_CONFIG` pointing to a JSON file:
+
+```json
+{
+  "streamingParseIntervalMs": 24,
+  "streamingParseMinChars": 128,
+  "findStatConcurrency": 32,
+  "sessionScanConcurrency": 8,
+  "modelCatalogTtlMs": 300000,
+  "suppressedWarningPatterns": ["SQLite"]
+}
+```
+
+Setting `streamingParseIntervalMs`, `findStatConcurrency`, `sessionScanConcurrency`, or `modelCatalogTtlMs` to `0` cleanly reverts that individual policy to upstream native behavior (for example, `findStatConcurrency: 0` and `sessionScanConcurrency: 0` restore unbounded `Promise.all` scans). See [Customization guide](customization.md) and [Customization package contract](../packages/custom/README.md).

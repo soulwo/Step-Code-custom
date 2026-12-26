@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased] - 2026-12-26 Upstream Sync (`ed1d6c0`), Pure-Uplift Optimization & Security Hardening
+
+### Upstream Synchronization (`e1f1f19..ed1d6c0`, +32 commits, 0 behind `origin/main`)
+
+- Merged [stepfun-ai/Step-Code](https://github.com/stepfun-ai/Step-Code) `origin/main` through `ed1d6c0` (`chore/opensource-main-promotion-20261222`, PR #404) while preserving `@step-harness/custom` isolation and zero feature stripping:
+  - **ACP dual-role support** (`docs/acp.md`): `step --mode acp` ndjson stdio server and `[acp_agents]` external ACP subagent delegation client (`@agentclientprotocol/sdk@1.4.0`).
+  - **Deferred tool loading (`ToolSearch`)**: `--toolsearch-mode` (`off | auto | local | native`), `LocalToolSearch` / `DeferredToolCall`, and provider-native tool references, expanding the full CLI `--help` contract to 163 lines.
+  - **Tooling & UX upgrades**: `apply_patch` and `edit-match` (replacing `find_tools`), interactive `/undo` prompt & workspace file rollback (`docs/prompt-undo.md`), `createStepSessionListCache`, `step login` / `logout` & `step_plan_oversea` enhancements, StepPage plugin & shared MCP connection pool, and strengthened repository guards (`check:node-mode-selector`, `check:public-boundary`, `check:no-observability`, sharded `test.sh`).
+- **Dual-source version parity note (2026-12-26)**: Public `origin/main` (`ed1d6c0`) still declares `0.1.0` in its source manifest. Official binary channel `latest.json` (`2026-12-22T08:49:44.721Z`) publishes `0.3.0` (Windows x64 SHA256 `f69a519361b94e8e326d75d6761030e96efcb6147ca434707f1c0eb9c9919fa`), which still contains items not yet pushed to public `origin/main` (such as `docs/session-import.md`, 15 docs differences, and internal GitLab repository address metadata). This repository keeps `0.1.9` honestly without inflating version labels until public source parity is published.
+
+### Pure-Uplift Customization & Packaging (`packages/custom` & `scripts/`)
+
+- **Unified `=0` reversibility**: `findStatConcurrency` and `sessionScanConcurrency` now accept `0` (reverted cleanly to unbounded `Promise.all`) alongside `streamingParseIntervalMs = 0` and `modelCatalogTtlMs = 0`; `mapWithConcurrency` adds zero-allocation fast paths for empty (`0`) and single-item (`1`) inputs.
+- **Hot-path streaming & session cache**: Single-sample configuration/timestamp reads in `parseStreamingWithSchedule` plus skipping repeated post-init empty deltas (`intervalMs > 0` and `final = false`, while always parsing first chunks, `final = true`, and `intervalMs = 0`); wired `createStepSessionListCache` directory scans to `sessionScanConcurrency`.
+- **Standalone Node 22 ESM bundle**: Fixed Windows `npm_execpath` cross-entrypoint `ENOENT` in `scripts/build-coding-agent-bundle.mjs`, retained `lazyJitiPlugin` / `httpsProxyAgentNamedExportPlugin` without `__dirname` redeclaration conflicts, and pruned non-runtime `examples/**/node_modules`, reducing `dist/bundle` from `688 files / 20.435 MiB` to `256 files / 17.475 MiB` (`-62.8%` files / `-14.5%` total size; `examples/` `-84.7%`).
+- **Reproducible verification scripts**: Added `scripts/bench-custom.mjs` (same-machine parity-checked benchmark runner) and `scripts/check-docs-and-svgs.mjs` (+ `.test.mjs`, validating relative links, anchors, and SVG integrity).
+
+### Security
+
+- Resolved all 4 production advisories flagged in cloud `npm audit` (which had failed from `2026-12-16` Run `49707647775` through `2026-12-25` Run `51804823059`):
+  - `axios`: `1.20.0 → 1.23.0` override (`GHSA-6746-99mh-37fc` High, `GHSA-26pv-57r2-4g6r` Moderate)
+  - `semver`: `7.8.0 → 7.8.6` (`GHSA-rfgr-cjwv-66j6` Moderate)
+  - `hono`: `4.13.23 → 4.13.28` override (`GHSA-fchq-xxfc-3c5m` Low)
+- Verified `0` vulnerabilities across both `pnpm audit --prod --audit-level low` (including newly merged `@google/genai@2.32.0` and `@agentclientprotocol/sdk@1.4.0` trees) and the standalone sandbox lockfile (`npm --prefix packages/coding-agent/examples/extensions/sandbox audit --workspaces=false --audit-level low`).
+
 ## [Unreleased] - 2026-12-14 Maintenance & Bilingual Docs Upgrade
 
 ### Security

@@ -1,5 +1,7 @@
 # Step Code 0.1.9 synchronization
 
+> **Historical baseline note (历史基线说明)**: This page preserves the `0.1.9` initial synchronization snapshot (when public `origin/main` was at `e1f1f19`). Public upstream has since advanced to `ed1d6c0` (2026-12-22) and is fully merged into this downstream repository while keeping version `0.1.9` honestly aligned; see [Verification evidence](verification.md) and [CHANGELOG](../CHANGELOG.md) for current `2026-12-26` evidence.
+
 This page maps the official 0.1.9 release (and upstream `main` through `e1f1f19`, covering changes shipped after 0.1.7 including 0.1.8 and 0.1.9) to the downstream source and its verification.
 
 ## Official release evidence
