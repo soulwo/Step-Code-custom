@@ -3,9 +3,9 @@ export interface CustomConfig {
 	streamingParseIntervalMs: number;
 	/** Minimum new characters required before another intermediate parse. */
 	streamingParseMinChars: number;
-	/** Maximum concurrent metadata reads in find_files. */
+	/** Maximum concurrent metadata reads in find_files. Zero restores unbounded concurrency. */
 	findStatConcurrency: number;
-	/** Maximum concurrent project-directory scans. */
+	/** Maximum concurrent project-directory scans. Zero restores unbounded concurrency. */
 	sessionScanConcurrency: number;
 	/** How long a downloaded model catalog may be used without blocking startup on a refresh. */
 	modelCatalogTtlMs: number;
@@ -58,12 +58,12 @@ function normalizeConfig(input: Partial<CustomConfig>): CustomConfig {
 			DEFAULT_CUSTOM_CONFIG.streamingParseMinChars,
 			"streamingParseMinChars",
 		),
-		findStatConcurrency: positiveInteger(
+		findStatConcurrency: nonNegativeInteger(
 			input.findStatConcurrency,
 			DEFAULT_CUSTOM_CONFIG.findStatConcurrency,
 			"findStatConcurrency",
 		),
-		sessionScanConcurrency: positiveInteger(
+		sessionScanConcurrency: nonNegativeInteger(
 			input.sessionScanConcurrency,
 			DEFAULT_CUSTOM_CONFIG.sessionScanConcurrency,
 			"sessionScanConcurrency",

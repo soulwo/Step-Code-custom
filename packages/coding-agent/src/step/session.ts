@@ -450,7 +450,7 @@ export function createStepSessionListCache(
 		const nested =
 			options.recursive === true || (options.recursive !== false && resolvePath(root) === resolvePath(defaultRoot));
 		const directories = nested ? await subdirectories(root) : [root];
-		const lists = await Promise.all(directories.map(sessionFilesIn));
+		const lists = await mapWithConcurrency(directories, getCustomConfig().sessionScanConcurrency, sessionFilesIn);
 		return lists.flat();
 	};
 

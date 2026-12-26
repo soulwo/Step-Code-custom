@@ -2,11 +2,14 @@ import { chmodSync, existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { configureCustom, getCustomConfig, resetCustomConfigForTests } from "@step-harness/custom";
+import { loadCustomConfig } from "@step-harness/custom/node";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { runMigrations } from "../src/migrations.ts";
 import {
 	continueStepSession,
+	createStepSessionListCache,
 	createStepSessionManager,
 	createStepSessionManagerFactory,
 	forkStepSession,
@@ -23,6 +26,7 @@ import { getToolPath } from "../src/utils/tools-manager.ts";
 const roots: string[] = [];
 
 afterEach(async () => {
+	resetCustomConfigForTests();
 	vi.unstubAllEnvs();
 	await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -297,5 +301,61 @@ describe("Step Pi storage wrappers", () => {
 
 		await expect(readFile(join(agentDir, "bin", "fd"), "utf8")).resolves.toBe("step-fd");
 		expect(existsSync(join(root, ".pi", "agent", "bin", "fd"))).toBe(false);
+	});
+
+	test("createStepSessionListCache scans all project directories completely across sessionScanConcurrency values", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-session-cache-concurrency-"));
+		roots.push(root);
+		const agentDir = join(root, ".stepcode", "agent");
+		const sessionsRoot = join(agentDir, "sessions");
+		const projectCount = 5;
+		const sessionsPerProject = 2;
+		const expectedIds: string[] = [];
+
+		for (let p = 0; p < projectCount; p++) {
+			const projectDir = join(sessionsRoot, `--project-${p}--`);
+			await mkdir(projectDir, { recursive: true });
+			await writeFile(join(projectDir, "ignore.txt"), "not a session\n");
+			for (let s = 0; s < sessionsPerProject; s++) {
+				const id = `proj-${p}-sess-${s}`;
+				expectedIds.push(id);
+				const ts = new Date(Date.UTC(2026, 11, 20, p, s, 0)).toISOString();
+				const header = JSON.stringify({
+					type: "session",
+					version: 3,
+					id,
+					timestamp: ts,
+					cwd: join(root, `proj-${p}`),
+				});
+				const message = JSON.stringify({
+					type: "message",
+					id: `m-${p}-${s}`,
+					parentId: null,
+					timestamp: ts,
+					message: { role: "user", content: [{ type: "text", text: `hello ${id}` }], timestamp: Date.parse(ts) },
+				});
+				await writeFile(join(projectDir, `2026-12-20_${id}.jsonl`), `${header}\n${message}\n`);
+			}
+		}
+
+		// Baseline with unbounded concurrency (sessionScanConcurrency: 0)
+		configureCustom({ sessionScanConcurrency: 0 });
+		const unboundedRows = await createStepSessionListCache({ agentDir }).list();
+		expect(unboundedRows).toHaveLength(projectCount * sessionsPerProject);
+		expect(new Set(unboundedRows.map((row) => row.id))).toEqual(new Set(expectedIds));
+
+		// Switch concurrency via STEPCODE_CUSTOM_CONFIG env + loadCustomConfig and verify identical results
+		const configPath = join(root, "custom-config.json");
+		for (const concurrency of [1, 2, 0]) {
+			await writeFile(configPath, JSON.stringify({ sessionScanConcurrency: concurrency }));
+			vi.stubEnv("STEPCODE_CUSTOM_CONFIG", configPath);
+			loadCustomConfig();
+			expect(getCustomConfig().sessionScanConcurrency).toBe(concurrency);
+
+			const cache = createStepSessionListCache({ agentDir });
+			const rows = await cache.list();
+			expect(rows.map((row) => row.id)).toEqual(unboundedRows.map((row) => row.id));
+			expect(rows.map((row) => row.path)).toEqual(unboundedRows.map((row) => row.path));
+		}
 	});
 });

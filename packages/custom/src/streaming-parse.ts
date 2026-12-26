@@ -1,4 +1,4 @@
-import { getCustomConfig } from "./config.ts";
+import { type CustomConfig, getCustomConfig } from "./config.ts";
 
 export interface StreamingParseState {
 	lastParsedAt: number;
@@ -14,10 +14,10 @@ export function shouldParseStreamingJson(
 	nextLength: number,
 	final = false,
 	now = Date.now(),
+	config: CustomConfig = getCustomConfig(),
 ): boolean {
 	if (final || state.lastParsedLength === 0 || nextLength < state.lastParsedLength) return true;
 	if (nextLength === state.lastParsedLength) return false;
-	const config = getCustomConfig();
 	if (config.streamingParseIntervalMs === 0) return true;
 	return (
 		now - state.lastParsedAt >= config.streamingParseIntervalMs &&
@@ -32,10 +32,21 @@ export function parseStreamingWithSchedule<T>(
 	parse: (value: string | undefined) => T,
 	final = false,
 ): T | undefined {
+	const config = getCustomConfig();
+	const now = Date.now();
+	if (
+		config.streamingParseIntervalMs > 0 &&
+		final === false &&
+		state.lastParsedAt > 0 &&
+		state.lastParsedLength === 0 &&
+		(!partial || partial.trim() === "")
+	) {
+		return undefined;
+	}
 	const length = partial?.length ?? 0;
-	if (!shouldParseStreamingJson(state, length, final)) return undefined;
+	if (!shouldParseStreamingJson(state, length, final, now, config)) return undefined;
 	const result = parse(partial);
-	state.lastParsedAt = Date.now();
+	state.lastParsedAt = now;
 	state.lastParsedLength = length;
 	return result;
 }

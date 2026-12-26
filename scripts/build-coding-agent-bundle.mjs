@@ -193,14 +193,18 @@ validateExternalImports([sessionIndexResult.metafile]);
 
 // The bundle has its own ESM package.json, making it the package root at
 // runtime. Ship the assets and metadata that this root is expected to contain.
-function copyTree(source, destination) {
+function copyTree(source, destination, excludeDirNames = new Set()) {
 	if (!statSync(source).isDirectory()) {
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(source, destination);
 		return;
 	}
 	mkdirSync(destination, { recursive: true });
-	for (const entry of readdirSync(source)) copyTree(join(source, entry), join(destination, entry));
+	for (const entry of readdirSync(source)) {
+		const entryPath = join(source, entry);
+		if (excludeDirNames.has(entry) && statSync(entryPath).isDirectory()) continue;
+		copyTree(entryPath, join(destination, entry), excludeDirNames);
+	}
 }
 for (const asset of [
 	["theme", ["dist", "theme"]],
@@ -212,7 +216,11 @@ for (const asset of [
 	if (existsSync(sourcePath)) copyTree(sourcePath, join(bundleDir, ...target));
 }
 for (const asset of ["README.md", "docs", "examples", "CHANGELOG.md"]) {
-	copyTree(join(codingAgentDir, asset), join(bundleDir, asset));
+	copyTree(
+		join(codingAgentDir, asset),
+		join(bundleDir, asset),
+		asset === "examples" ? new Set(["node_modules"]) : new Set(),
+	);
 }
 const bundlePackage = JSON.parse(readFileSync(join(codingAgentDir, "package.json"), "utf8"));
 bundlePackage.type = "module";
